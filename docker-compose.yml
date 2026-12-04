@@ -1,0 +1,10 @@
+networks:
+  noc_net:
+    driver: bridge
+
+services: {}
+# Services will be added incrementally via feature PRs:
+# - kafka (01_ingestion)
+# - spark (02_streaming / 03_batch_reconcile)
+# - clickhouse (04_storage)
+# - api / grafana (05_api_grafana)
