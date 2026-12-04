@@ -221,3 +221,26 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# ==========================================
+# Project 1: Telecom CDR NOC Custom Ignores
+# ==========================================
+# Datasets & heavy generated files (NEVER commit)
+data/
+dev/
+standard/
+*.gz
+*.parquet
+*.jsonl
+*.csv
+!**/sample_*.csv
+
+# Secrets & local env
+.env
+.env.local
+
+# Python virtualenvs & caches
+.venv/
+venv/
+__pycache__/
+*.pyc
