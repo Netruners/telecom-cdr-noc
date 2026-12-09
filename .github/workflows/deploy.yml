@@ -13,6 +13,9 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout main branch
+        uses: actions/checkout@v4
+
       - name: Configure SSH
         env:
           SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
@@ -24,7 +27,16 @@ jobs:
           chmod 600 ~/.ssh/deploy_key
           ssh-keyscan -H "$SERVER_HOST" >> ~/.ssh/known_hosts
 
-      - name: Deploy to VPS (/opt/telecom-cdr-noc)
+      - name: Sync files to VPS (/opt/telecom-cdr-noc)
+        env:
+          SERVER_HOST: ${{ secrets.SERVER_HOST }}
+          SERVER_USER: ${{ secrets.SERVER_USER }}
+        run: |
+          tar -czf - --exclude='.git' --exclude='.env' . | \
+            ssh -i ~/.ssh/deploy_key -o BatchMode=yes "${SERVER_USER}@${SERVER_HOST}" \
+            "mkdir -p /opt/telecom-cdr-noc && tar -xzf - -C /opt/telecom-cdr-noc"
+
+      - name: Deploy stack on VPS
         env:
           SERVER_HOST: ${{ secrets.SERVER_HOST }}
           SERVER_USER: ${{ secrets.SERVER_USER }}
@@ -37,10 +49,6 @@ jobs:
               echo "ERROR: /opt/telecom-cdr-noc/.env is missing on server!"
               exit 1
             fi
-
-            git fetch origin main
-            git checkout main
-            git pull --ff-only origin main
 
             docker compose pull
             docker compose up -d --remove-orphans
