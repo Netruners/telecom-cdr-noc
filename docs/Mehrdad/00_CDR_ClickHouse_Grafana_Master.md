@@ -1,69 +1,15 @@
 # مرجع جامع پروژه پایش کیفیت شبکه مخابراتی CDR
 
-**نسخه پیشنهادی قرارداد: 1.4-alerting-review-draft | مخاطب: تیم پنج‌نفره، به‌ویژه مسئول ClickHouse و Grafana | تاریخ: 2026-12-06**
+**نسخه 1.7 — Simplified MVP | پیشنهاد فنی برای تأیید تیم و آزمون عملی | ClickHouse-only | 2026-12-10**
 
-این سند تلفیق مستندات تحویلی، بررسی فایل‌های واقعی و پیشنهادهای اصلاح معماری است؛ گزارش اجرای موفق کل استک نیست. اولویت اعتبار: PDF رسمی برای الزامات، فایل‌های واقعی/Manifest برای قرارداد ورودی، `01_init.sql` اولیه برای تاریخچه و فایل همراه نسخه ۱.۴ برای طرح جدید، مستندات v2 برای طرح اولیه اجرا و این سند برای پیشنهادهای جدید. هر تغییر پیشنهادی قبل از اجرا باید با تیم توافق شود. دو قرارداد مستقل همراه این سند، `01_Streaming_Data_Contract.md` و `02_Batch_Data_Contract.md`، با اسکیما نسخه ۱.۴ تطبیق داده شده‌اند. فایل‌های اصلی دست‌نخورده هستند؛ نسخه اصلاح‌شده SQL در کنار این گزارش قرار دارد.
+این نسخه بر پایه ۱.۶.۱ است؛ آن نسخه و ZIP آن برای بازگشت دست‌نخورده‌اند. در ۱.۷ هر دو مسیر Spark رخداد معتبر یکتا تحویل می‌دهند و تمام محاسبات KPI، نرخ، Roll-up و هشدار در ClickHouse انجام می‌شود. شمارش‌های Data Quality در Spark و بافر stateful پنجره در Streaming، محاسبه KPI نیستند. فقط سه سند Markdown تغییر کرده‌اند؛ SQL اجرایی، Compose، اسکریپت‌ها و Runbook هنوز ۱.۴ هستند. PostgreSQL، CDC، Debezium و Kafka Connect در معماری هدف وجود ندارند.
 
-## تغییرات اجرایی نسخه ۱.۴ — هشدار زنده و Final
-
-این نسخه جایگزین ۱.۳ است؛ سند و SQL همراه مرجع جدید و تصمیم معماری مورد تأیید مالک ClickHouse/Grafana است (تست محیط واقعی هنوز باقی است). **هشت ستون KPI ورودی Spark بدون تغییر است.** `threshold_breach_flag UInt8 MATERIALIZED` در هر چهار جدول فیزیکی KPI (Stream، Batch، Batch stage، Final) اضافه شد. Flag فقط شرط یک دقیقه است، نه هشدار قطعی. ClickHouse با شرط established>=15 و dropped*5>established و حداقل دو پنجره دقیقاً متوالی برای هر سلول، هشدار Live و Final را محاسبه می‌کند. هیچ‌یک از نرخ‌ها، flag یا alert_flag را Spark ارسال نمی‌کند. `cell_alerts` فقط تاریخچه Final؛ Grafana-managed rule از `v_active_alerts` در زمان اجرا ارزیابی و notification ارسال می‌کند. زمان‌بندی داخلی Grafana، نه حلقه مستقل SQL/Python. `03_Alerting_Runbook.md` جزئیات کامل، تنظیمات، آزمون‌ها و lifecycle را دارد. `alert_run_control.py` helper انتشار کنترل و `publish_final_alerts.sh` task تاریخچه بعد از Reconciliation است. در این نسخه هیچ‌یک از این سرویس‌ها در محیط واقعی اجرا نشده‌اند.
-
-## تغییرات نسخه ۱.۳ — فرهنگ داده و SQL هم‌راستا (تاریخچه)
-
-این نسخه جایگزین کامل ۱.۲ است؛ بخش‌های تاریخچه، معماری، گیت‌های پذیرش و اعداد مرجع حفظ شده‌اند. مرجع اجرایی جدید فایل `01_init.sql` کنار این سند است. هر هشت ستون KPI ورودی Spark بدون تغییر. نرخ‌ها اکنون MATERIALIZED، CHECKها اضافه، Batch stage از پیش ساخته و چهار count کیفیت در `pipeline_metrics` nullable هستند. `pipeline_type` در DB fixture همچنان streaming/batch است. `source` نهایی را DB owner صریحاً تعیین می‌کند. فایل SQL صرفاً fresh init است، migration حجم موجود نیست. این تصمیمات پیشنهادی برای توافق و smoke-test هستند؛ کد Spark/SQL در محیط سرویس واقعی اجرا نشده است.
-
-## بازبینی مستقل فنی — نسخه ۱.۲ (تاریخچه تصمیم‌ها) (تصمیم پیشنهادی، نه تأیید اجرای موفق)
-
-مبنای داوری: PDF رسمی پروژه، داده و Manifest، سپس مستندات رسمی و آزمون عملی؛ گزارش R&D هم‌تیمی و پیشنهادهای قبلی خودمان هر دو ورودی قابل نقد هستند. بخش تغییرات ۱.۱ در ادامه صرفاً تاریخچه است. هیچ‌یک از انتخاب‌های مشروط این نسخه بدون آزمون PASS قطعی نیست.
-
-| موضوع | رأی مستقل و شرط تصویب |
-|---|---|
-| Append تک‌Query KPI | گزینه اول MVP، نه الزام PDF. در Spark 3.5.6 ترکیب stateful در Update/Complete پشتیبانی نمی‌شود؛ Append به معنای تضمین صحت تمام زنجیره‌ها نیست. تست دقیق query با correctness check فعال و مقایسه per-key الزامی است. اگر نیاز به KPI پنجره باز یا شکست تست وجود دارد، دو Query با واسط durable و checkpoint مستقل را آزمایش کنید. |
-| Watermark 5m | مقدار شروع؛ 239s و 119s مربوط به ترتیب فایل هستند، نه ترتیب خواندن واقعی بین پارتیشن‌های Kafka. ثبت watermark/offset و مقایسه بسته‌شده‌ها با Batch، در نرخ و partition واقعی. داده قدیمی‌تر از threshold الزاماً همیشه drop نمی‌شود؛ آزمون بر بسته‌شدن واقعی پنجره و اختلاف خروجی متکی باشد. |
-| Kafka شش‌نودی | معماری مناسب برای تمرین production در صورت منابع کافی؛ الزام پروژه نیست. یک broker/controller ترکیبی برای dev، سه نود ترکیبی روی failure domain مستقل برای آزمون HA آموزشی، و 3+3 نقش مجزا برای profile پیشرفته. خرابی leader می‌تواند وقفه موقت ایجاد کند؛ عبارت «بدون توقف» تضمین نیست. |
-| 12 Kafka partition / 8 shuffle | فرض اولیه؛ مقایسه 3/6/12 پارتیشن و 4/8 shuffle با نرخ ثابت و CPU/RAM/lag. توزیع یکنواخت cell_id به معنی توزیع یکنواخت hash در partition نیست. در confluent-kafka/librdkafka پیش‌فرض consistent_random (CRC32) است؛ برای Murmur2 صریحاً partitioner=murmur2_random تنظیم شود. ترتیب offset به معنای ترتیب event-time نیست. |
-| Spark Standalone | PySpark با --deploy-mode client و Driver پایدار/قابل دسترس از Workerها؛ Standalone cluster deploy mode برای Python پشتیبانی نمی‌شود. یک Master/Driver بدون HA مستقل است. |
-| ClickHouse | تک‌نودی، ReplacingMergeTree، FINAL در خواندن، هشت ستون KPI حفظ شود. updated_at زمان ورود است نه تضمین نسخه منطقی؛ writer همزمان ممنوع، retry یک snapshot ثابت و replay در staging مجزا. برای migration نسخه منطقی قطعی/monotonic با epoch و batch_id در صورت نیاز. |
-| Monitoring | اول evidence قابل بازتولید (progress JSONL، lag واقعی، وضعیت run)؛ Prometheus مرحله بعد یا موازی در صورت منابع. Exporter عادی Kafka بدون offsetهای Spark کافی نیست. |
-| امنیت/نسخه | شبکه خصوصی و credential جدا ضروری؛ TLS/SASL/ACL عملیاتی پس از تست profile پایه و در صورت نیاز محیط. نمونه properties گزارش R&D کامل و آماده اجرا نیست. تگ و سازگاری Kafka/Spark/JDBC پس از smoke test تثبیت شود. |
-| هشدار | established_cnt = completed_cnt + dropped_cnt >= 15 و drop_rate > 20، حداقل دو دقیقه متوالی. شرط completed_cnt >= 15 رد می‌شود. |
-
-**گیت‌های پذیرش قبل از انتشار:**
-
-- dev/standard/fixture در topic/DB/checkpoint جدا. برای Restart همان checkpoint و برای Replay کامل مقصد staging، checkpoint تازه و raw snapshot ثابت؛ `earliest` به تنهایی replay دقیق نیست (ممکن است offset قبلی expire شده یا runهای دیگر در topic باشند). پایان producer، target offsets، آخرین offsets موفق، cutoff و drain ثبت شود.
-- تست تکرار event_id در دو micro-batch، تست fixture، late عمدی، و قطع پس از درج جزئی/کامل sink پیش از commit Spark؛ عدم تکثیر منطقی و برابری شمارنده‌ها قبل از Reconciliation. هیچ `FINAL` یا Batch اصلاحی جای این اثبات را نمی‌گیرد. خطای write نباید بلعیده شود. `foreachBatch` ذاتاً at-least-once است.
-- Batch مستقل همان snapshot؛ closed scope و پوشش هر replay را جدا مقایسه کنید؛ اگر cutoff نامعلوم است PASS ندهید. برای اثبات کامل خروجی streaming در پایان محدود، یک تست ایزوله با پیام‌های معتبر جلوبرنده و مرجع متناظر (نه پیام ساختگی در داده اصلی) انجام دهید. Final برابر Batch به تنهایی آزمون صحت Streaming نیست.
-- NOC Live: برچسب watermark-closed/not reconciled، زمان آخرین پنجره و freshness واقعی. در Append نرخ refresh معادل latency نیست. نمایش فوری پنجره باز نیاز جداگانه است و باید با تیم توافق شود.
-
-منابع داوری: [Spark 3.5.6 Structured Streaming](https://spark.apache.org/docs/3.5.6/structured-streaming-programming-guide.html)، [Kafka integration](https://spark.apache.org/docs/3.5.6/structured-streaming-kafka-integration.html)، [Spark submit](https://spark.apache.org/docs/3.5.6/submitting-applications.html)، [Kafka 3.9 KRaft](https://kafka.apache.org/39/operations/kraft/)، [librdkafka configuration](https://github.com/confluentinc/librdkafka/blob/master/CONFIGURATION.md)، [ClickHouse ReplacingMergeTree](https://clickhouse.com/docs/engines/table-engines/mergetree-family/replacingmergetree). این بازبینی مستندمحور است؛ اجرای واقعی سرویس‌ها یا آزمون crash در این مرحله انجام نشده است.
+قرارداد Streaming با ۱۱ ستون حفظ شده؛ قرارداد نوشتن Batch به ۹ ستون رخداد تغییر کرده است. هشت ستون KPI همچنان schema منطقی مشترک و schema جدول‌های KPI Batch/Final است. سه داشبورد، مالکیت و دسته‌بندی Reconciliation، اعداد مرجع و الزامات رسمی نسخه قبل حفظ می‌شوند. استقلال منابع و پاک‌سازی دو مسیر حفظ شده است، اما دیگر دو موتور مستقل Aggregation نداریم؛ خطای مشترک SQL ممکن است در Reconciliation آشکار نشود. برای کنترل، fixture و اعداد مرجع مستقل قبلی را بررسی می‌کنیم؛ PDF و داده‌ها در این بازنویسی مجدداً تحلیل نشده‌اند و نمونه‌های SQL/Spark تست اجرایی نشده‌اند.
 
 
-## تغییرات نسخه ۱.۱ — هم‌راستاسازی با R&D هم‌تیمی Streaming
+## تغییرات معماری ۱.۷
 
-منبع جدید: `kafka-spark-streaming-rnd-fa(1).md` (۳۸۷ خط، به‌ویژه §۲.۱، §۲.۲، §۳.۲، §۳.۵–۳.۶، §۴.۱–۴.۵ و §۶). این گزارش طراحی پیش از پیاده‌سازی است، نه نتیجه آزمون. الزامات PDF رسمی همچنان اولویت دارند. پیشنهاد جدید برای توافق تیم: Append در یک query اصلی به‌جای Update دو مرحله‌ای، با Quarantine مستقل؛ Update دو مرحله‌ای تنها گزینه جایگزین در صورت نیاز به پنجره باز یا شکست تست Append. قرارداد هشت ستون، سه DB، شش جدول و کلیدها بدون تغییر است. Kafka HA و Prometheus زیرساخت پیشنهادی‌اند، نه الزام نمره. در نسخه ۱.۱ هیچ DDL یا فایل اصلی تغییر نکرده بود؛ DDL همراه نسخه ۱.۳ اصلاح شده است.
-
-| تغییر | تصمیم پیشنهادی | اثر |
-|---|---|---|
-| Append + dedup + window | یک query اصلی، smoke test اجباری | پنجره باز در CH نیست؛ پایان محدود Replay tail دارد |
-| Topic | `cdr.raw.v1.dev`, `cdr.raw.v1.standard`, `cdr.raw.v1.fixture` | نام پایه گزارش حفظ و dataset ایزوله شود؛ توافق Ingestion/Streaming |
-| Reconciliation | پوشش بسته‌شده جدا از کل snapshot | tail مورد انتظار جدا از خطای واقعی؛ Final=Batch کامل |
-| Replay | staging مستقل + checkpoint جدید | جلوگیری از انتشار ناقص یا stale |
-| Alert | established=C+D >=15، نه C>=15 | جلوگیری از حذف هشدارهای صحیح dev |
-| Monitoring | CH run evidence + Prometheus operational metrics | reuse همان Grafana؛ مالک exporter هم‌تیمی سرویس |
-| نسخه | Spark/PySpark 3.5.6، Java 17 و Scala 2.12 پیشنهادی | smoke test کانکتور Kafka و CH؛ Kafka 3.9.0 کاندید و نه نهایی |
-
-## فهرست
-
-1. دامنه، منابع و معماری
-2. داده، کیفیت و اعداد مرجع
-3. KPI و هشدار
-4. بررسی انتقادی طراحی
-5. اسکیما و قرارداد نوشتن
-6. Streaming، Replay و Batch
-7. Reconciliation و Backfill
-8. استقرار، امنیت و منابع
-9. Grafana و API
-10. عملیات، تست، بنچمارک و برنامه تیم
+Spark در هر دو مسیر مالک validation، deduplication، enrichment و تعیین window_start است؛ فقط Streaming مالک Watermark، بافر پنجره و checkpoint است. ClickHouse مالک تمام Aggregationهای KPI، محاسبه نرخ، تطبیق و تشخیص اختلال است. Batch از Raw Archive مستقل، تمام رخدادهای معتبر یکتا را به `cdr_clean_batch_stage` تحویل می‌دهد. مالک DB با SQL آن را به KPI stage تجمیع و Batch معتبر را منتشر می‌کند. `v_kpi_stream` نیز از رخدادهای منتشرشده با FINAL و GROUP BY محاسبه می‌شود. تاریخچه هشدار View روی Final است. هیچ فناوری جدیدی اضافه نمی‌شود؛ یک جدول staging رخداد Batch اضافه شده است. هزینه انتقال Batch و بار DB افزایش می‌یابد؛ برتری عملکرد هنوز اندازه‌گیری نشده است. محل Aggregation با منتور قبل از freeze تأیید شود.
 
 ## ۱. دامنه و منابع
 
@@ -82,42 +28,48 @@
 | `00_clickhouse_grafana_cdr (Gemini).md` | ReplacingMergeTree، FINAL، سه دیتابیس، Compose، KPI و داشبورد |
 | `00_clickhouse_grafana_cdr_v2 (Claude).md` | اصلاحات v1، شش جدول، چهار ویو، امنیت، Reconciliation، هشدار، provisioning، عملیات |
 | `kafka-spark-streaming-rnd-fa(1).md` | گزارش R&D جدید: Kafka KRaft ۶ نودی، Spark 3.5.6، Append، Watermark، checkpoint، Prometheus و امنیت؛ تصمیمات پیشنهادی |
-| `01_init.sql` | DDL واقعی فعلی: ۳ دیتابیس × ۶ جدول × ۴ ویو |
+| `01_init.sql` | DDL اولیه بسته؛ نسخه ۱.۴ موجود ۸ جدول و ۱۰ View در هر DB دارد؛ DDL ۱.۷ هنوز تهیه نشده |
 | `01_init_sql_clickhouse (Gemini).md` | تشریح اولیه اسکیما؛ برخی موارد قدیمی و ناسازگار با SQL فعلی |
 | `01_init_sql_clickhouse_v2 (Claude).md` | تشریح دقیق‌تر اسکیما، ویو اختلاف و راه‌اندازی |
 | `03_clickhouse_ram_vps_backup_restore.md` | پین نسخه، RAM، UFW/شبکه، Native و BACKUP/RESTORE |
 | `گزارش_جامع_و_نقشه_راه_۱۰_روزه_پروژه_پایش_شبکه_مخابراتی_CDR_1.pdf` (۷ صفحه) | تقسیم کار، چهار Sync Point، تله‌ها، HDFS/K8s/CI و ارتقا |
 
-دو PDF از متن استخراج و صفحاتشان به‌صورت تصویری بررسی شدند. کد SQL/Compose/Spark در این محیط اجرا نشده‌اند. تحلیل Python روی داده اصلی اجرا شده است. اعداد مصرف RAM، زمان Backup و سازگاری تگ‌ها از مستندات اولیه ادعا شده‌اند، نه اندازه‌گیری این بررسی.
+طبق مستندات بررسی نسخه‌های قبلی، دو PDF از متن استخراج و صفحاتشان به‌صورت تصویری بررسی شده‌اند و تحلیل Python روی داده اصلی انجام شده است. در این بازنویسی PDF و داده خام دوباره تحلیل نشده‌اند و کد SQL/Compose/Spark اجرا نشده است. اعداد مصرف RAM، زمان Backup و سازگاری تگ‌ها از مستندات اولیه ادعا شده‌اند، نه اندازه‌گیری این بررسی.
 
-### ۱.۲. معماری پیشنهادی (یک ClickHouse کافی است)
+### ۱.۲. معماری پیشنهادی
 
 ```mermaid
 flowchart TD
   Raw[Immutable raw archive + manifest] --> P[Python Producer]
-  P --> K[Kafka: key=cell_id]
-  K --> Q[Independent quarantine query]
-  K --> S[Spark validation + dedup + minute aggregation / Append]
-  S --> ST[(kpi_cell_minute_stream)]
-  Raw --> B[Spark SQL independent Batch]
-  B --> BS[(Batch staging)]
-  BS --> BT[(kpi_cell_minute_batch)]
+  P --> K[Kafka raw topic]
+  K --> S[Spark validation dedup watermark window buffer]
+  S --> Q[Rejected events log]
+  S --> C[(cdr_clean_stream - ReplacingMergeTree)]
+  S --> MC[Published batch marker - stream_progress]
+  C --> V[FINAL + published gate + GROUP BY]
+  MC --> V
+  V --> ST[v_kpi_stream]
+  Raw --> B[Spark SQL independent validation dedup enrichment]
+  B --> BE[(cdr_clean_batch_stage)]
+  BE --> BA[ClickHouse GROUP BY countIf]
+  BA --> BS[(Batch KPI staging)]
+  BS --> BT[(Batch KPI)]
   ST --> D[Diff before]
   BT --> D
   D --> R[Reconciliation]
   BT --> R
-  R --> F[(kpi_cell_minute_final)]
-  F --> A[(cell_alerts)]
-  ST --> L[Grafana Live - closed windows]
-  K --> M[JMX / lag exporter]
-  S --> M
-  M --> PM[Prometheus]
-  PM --> PQ[Grafana Pipeline Quality]
-  F --> G[Grafana Final + API]
-  A --> G
+  R --> F[(Final KPI)]
+  ST --> L[v_active_alerts]
+  F --> H[v_alert_history]
+  L --> G[Grafana Live Alerting]
+  H --> GF[Grafana Final and API]
+  F --> GF
+  K --> PM[Monitoring]
+  S --> PM
+  PM --> PQ[Pipeline Quality]
 ```
 
-یک کانتینر ClickHouse، سه دیتابیس منطقی `telecom_dev`، `telecom_standard`، `telecom_fixture`. تفکیک فقط نام دیتابیس نیست: Topic، checkpoint، آرشیو، staging، run ID و آزمون‌ها نیز جدا باشند. فایل late و replay آزمایشی را جدا از فایل‌های دارای SHA نگه دارید. برای late test از محیط dev اختصاصی یا reset کنترل‌شده استفاده کنید. در آزمون late، همان رخداد هم در Kafka و هم در نسخه مشتق‌شده آرشیو باشد.
+یک ClickHouse غیر replicated، سه DB منطقی `telecom_dev`, `telecom_standard`, `telecom_fixture`، topic/checkpoint/run/staging مستقل. Kafka تک‌نود KRaft combined برای MVP؛ HA آزمایش جدا در صورت منابع. HDFS/Parquet آزمایشگاه مستقل. Raw اصلی immutable است و با داده پذیرفته‌شده Stream یکی نیست. dev و standard شناسه‌های رخداد مشترک دارند ولی dataset مستقل‌اند.
 
 ## ۲. داده و کنترل کیفیت
 
@@ -141,7 +93,7 @@ flowchart TD
 
 نوع‌های ورودی را صریح تعریف کنید؛ ابتدا payload خام و خطای parse را حفظ کنید. برای timestamp رشته ISO را به UTC تبدیل کنید. همه FAILEDها در مولد `start_ts=end_ts` دارند. شروع برخی تماس‌ها در ۳۱ دسامبر است؛ فیلتر روی start_ts اشتباه است. برای محیط ثابت این پروژه پیشنهاد می‌شود end_ts خارج از بازه Manifest (روز 2026-01-01 و مدت مشخص مجموعه) quarantine شود؛ برای آزمون کنترل‌شده پیشروی watermark روی Topic/محیط جدا یا سیاست صریح control record استفاده کنید. زمان دیواری امروز مبنای تشخیص دیررسی نیست.
 
-Inventory: `cell_id String, region_id String, technology String, capacity_mbps UInt32, active Bool`. چهار منطقه R1..R4؛ سلول‌ها رشته‌ای و فناوری 4G/5G با ظرفیت ۲۰۰/۵۰۰ هستند. همه سلول‌های تحویلی active=true. وجود سلول شرط اجباری قرارداد پیشنهادی است؛ رفتار inactive آینده باید توافق شود، نه حذف پنهانی. `LEFT JOIN` با inventory یکتاشده، نه INNER JOIN که UNKNOWN را گم می‌کند. ClickHouse FK را enforce نمی‌کند.
+Inventory: `cell_id String, region_id String, technology String, capacity_mbps UInt32, active Bool`. چهار منطقه R1..R4؛ سلول‌ها رشته‌ای و فناوری 4G/5G با ظرفیت ۲۰۰/۵۰۰ هستند. همه سلول‌های تحویلی active=true. وجود سلول شرط اجباری قرارداد پیشنهادی است؛ طبق پیشنهاد ۱.۷، active=false به‌تنهایی موجب رد تماس معتبر نیست؛ تغییر نیازمند توافق تیم است. `LEFT JOIN` با inventory یکتاشده، نه INNER JOIN که UNKNOWN را گم می‌کند. ClickHouse FK را enforce نمی‌کند.
 
 Telemetry اختیاری: CSV دارای `cell_id,event_ts,latency_ms,dl_mbps,utilization_pct,rsrp_dbm` است. PDF نام‌های `pct_utilization,dbm_rsrp` را آورده؛ قرارداد واقعی از header فایل پیروی کند. ۴۰۰/۲۰۰۰۰ ردیف؛ مستقل از CDR، فقط نمودار زمینه‌ای، نه استنباط علت. فعلاً در KPI اجباری دخالت ندهید. اگر بعداً ذخیره می‌شود، جدول جدا با کلید cell/time و انواع عددی (RSRP علامت‌دار) اضافه کنید.
 
@@ -192,7 +144,17 @@ python generate.py telecom --rows 1000000 --seed 42 --out generated_standard
 
 هر دو Fixture پنج خط دارند؛ محیط تمیز و inventory همان مجموعه. اول C000000001 معتبر، دوم همان رخداد duplicate، BAD1 سلول UNKNOWN، BAD2 شروع 2099 و پایان 2026، BAD3 نسخه 99. نتیجه ۱ accepted unique / ۱ duplicate / ۳ rejected. Fixture را از main topic، checkpoint و KPI جدا کنید. ترتیب کنترل: parse، اعتبار نوع/مقدار و reference، سپس dedup و watermark. تاریخ BAD2 به start_ts مربوط است؛ چون watermark روی end_ts است، خود آن تاریخ به‌تنهایی watermark را جلو نمی‌اندازد؛ اما اعتبارسنجی پیش از state همچنان لازم است. تاریخ end_ts نامعتبر/آینده می‌تواند watermark را خراب کند.
 
-پیشنهاد کد دلیل: `MALFORMED_JSON`, `MISSING_FIELD`, `BAD_TIMESTAMP`, `INVALID_TIME_ORDER`, `UNKNOWN_CELL`, `INVALID_OUTCOME`, `UNSUPPORTED_SCHEMA`, `OUT_OF_RANGE`, `CONFLICTING_EVENT_ID`. Duplicate با payload یکسان رد کیفیت نیست؛ conflict با همان ID و payload متفاوت باید جدا quarantine و بررسی شود (بدون انتخاب تصادفی). گزارش شمارش بر اساس یک دلیل اصلی یا تعریف صریح چند دلیل؛ شمارش رکورد با تعداد دلایل اشتباه نشود. Quarantine حداقل raw payload، reason، event_id (nullable)، dataset، run_id، observed_at UTC و در Streaming topic/partition/offset داشته باشد. داده خیلی دیررسِ معتبر quarantine نامعتبر نیست؛ late جدا و در raw نگهداری شود.
+پیشنهاد کد دلیل: `MALFORMED_JSON`, `MISSING_FIELD`, `INVALID_FIELD_TYPE`, `BAD_TIMESTAMP`, `INVALID_TIME_ORDER`, `UNKNOWN_CELL`, `INVALID_OUTCOME`, `UNSUPPORTED_SCHEMA`, `OUT_OF_RANGE`. Duplicate با payload یکسان رد کیفیت نیست. گزارش شمارش بر اساس یک دلیل اصلی یا تعریف صریح چند دلیل؛ شمارش رکورد با تعداد دلایل اشتباه نشود. Quarantine حداقل raw payload، reason، event_id (nullable)، dataset، run_id، observed_at UTC و در Streaming topic/partition/offset داشته باشد. داده خیلی دیررسِ معتبر quarantine نامعتبر نیست؛ late جدا و در raw نگهداری شود.
+
+### قرارداد مشترک کیفیت داده و هویت رخداد — نسخه ۱.۷
+
+**هویت رخداد و کیفیت داده — MVP.** پس از validation و تبدیل نوع‌ها، `event_id` در همان dataset شناسه یکتای رخداد است. داده مصنوعی پروژه بر این فرض استوار است که ارسال مجدد یک شناسه در همان dataset همان تماس را با محتوای ثابت بازمی‌فرستد. زمان‌ها UTC با دقت حداکثر میلی‌ثانیه (دقت بیشتر بدون سیاست مصوب رد شود)، شناسه‌ها بدون تغییر پنهانی case/trim و schema_version عدد صحیح ۱. SHA-256 اجباری برای هر رخداد یا هر Micro-batch نداریم؛ SHA فایل‌های Raw و Inventory طبق Manifest همچنان حفظ می‌شود.
+
+**Batch:** پس از validation، روی کل snapshot و پیش از فیلتر پنجره‌های هدف با `dropDuplicates(["event_id"])` فقط یک رخداد به ازای هر شناسه نگه دارید. **Streaming:** از `dropDuplicatesWithinWatermark(["event_id"])` استفاده کنید؛ دامنه state محدود است و Raw Archive برای Batch مستقل حفظ می‌شود. `ReplacingMergeTree + FINAL` تکرار یکسان Sink را حذف می‌کند؛ retry همان batch باید event_id، batch_id و payload یکسان داشته باشد. هیچ مقایسه جداگانه payload یا state سفارشی برای این کار لازم نیست.
+
+**Reason Code مشترک:** `MALFORMED_JSON`, `MISSING_FIELD` (غایب/null یا شناسه خالی), `INVALID_FIELD_TYPE`, `BAD_TIMESTAMP`, `INVALID_TIME_ORDER`, `UNKNOWN_CELL`, `INVALID_OUTCOME`, `UNSUPPORTED_SCHEMA`, `OUT_OF_RANGE`. هر رکورد ردشده یک بار شمرده شود؛ در صورت چند دلیل، همان ترتیب برای دلیل اصلی پیشنهاد می‌شود. Late معتبر رد کیفیت نیست. `active=false` به‌تنهایی باعث حذف تماس معتبر نمی‌شود؛ UNKNOWN_CELL همچنان رد است.
+
+آزمون کیفیت: Fixture اصلی بدون تغییر است؛ ۵ رکورد شامل ۱ معتبر یکتا، ۱ تکراری و ۳ نامعتبر. JSON با ترتیب کلید متفاوت ولی همان event_id و محتوای یکسان نیز فقط یک رخداد محسوب می‌شود.
 
 ## ۳. KPI و هشدار
 
@@ -212,186 +174,222 @@ COMPLETED فقط موفق کامل است؛ تماس برقرار شامل DROPP
 
 هشدار: `established_cnt >= 15 AND 5*dropped_cnt > established_cnt` در حداقل دو دقیقه متوالی برای یک cell؛ آستانه دقیقاً ۲۰٪ هشدار نیست. برای تاریخچه هر پنجره از run دارای طول >=2 نمایش داده شود (از جمله پنجره اول بعد از تأیید دوم). هشدار live پس از انتشار دومین پنجره بسته‌شده قابل تشخیص است و هنوز نسبت به Batch قابل اصلاح است؛ هشدار final از داده تطبیق‌یافته. هر gap یا پنجره غیر واجد شرط run را قطع می‌کند. برای منطقه KPI وزنی و سلول‌های هشداردهنده همان منطقه را نمایش دهید؛ هشدار مستقل منطقه با آستانه یکسان فقط به عنوان معیار اضافی با توافق تیم، چون PDF تعریف grain سلولی دارد.
 
-**اختلاف مهم با گزارش جدید، §۲.۱ بند ۴:** گزارش هم‌تیمی شرط حداقل ۱۵ `COMPLETED` نوشته است. PDF رسمی بخش «قانون هشدار» می‌گوید حداقل ۱۵ تماس برقرار؛ طبق مخرج drop_rate و شمارنده established، یعنی `COMPLETED + DROPPED >= 15`. در بازشماری مستقیم هر دو JSONL، قانون فعلی ۸ پنجره (۲ run) در هر dataset می‌دهد. شرط اشتباه C>=15 در dev فقط ۵ پنجره متوالی واجد هشدار را نگه می‌دارد (CELL0002: 00:05–00:06، CELL0004: 00:15–00:17)؛ در standard هر ۸ پنجره باقی می‌ماند، پس تست صرفاً standard خطا را آشکار نمی‌کند. مثال dev CELL0002 00:07: C=11,D=13,F=1، established=24، drop=54.1667%، هشدار صحیح است. قانون SQL فعلی را نگه دارید؛ مسئول Streaming هشدار مستقل نسازد.
+**اختلاف مهم با گزارش جدید، §۲.۱ بند ۴:** گزارش هم‌تیمی شرط حداقل ۱۵ `COMPLETED` نوشته است. PDF رسمی بخش «قانون هشدار» می‌گوید حداقل ۱۵ تماس برقرار؛ طبق مخرج drop_rate و شمارنده established، یعنی `COMPLETED + DROPPED >= 15`. در بازشماری مستقیم هر دو JSONL، قانون فعلی ۸ پنجره (۲ run) در هر dataset می‌دهد. شرط اشتباه C>=15 در dev فقط ۵ پنجره متوالی واجد هشدار را نگه می‌دارد (CELL0002: 00:05–00:06، CELL0004: 00:15–00:17)؛ در standard هر ۸ پنجره باقی می‌ماند، پس تست صرفاً standard خطا را آشکار نمی‌کند. مثال dev CELL0002 00:07: C=11,D=13,F=1، established=24، drop=54.1667%، هشدار صحیح است. قانون دقیق فوق را در SQL ۱.۷ حفظ کنید؛ مسئول Streaming هشدار مستقل نسازد.
 
-## ۴. نقد معماری اولیه و اولویت تغییر (پیش از SQL نسخه ۱.۳)
+## ۴. تصمیم اسکیما و قرارداد نوشتن
 
-| اولویت | یافته | پیشنهاد |
+### ۴.۱. اشیای فیزیکی و منطقی هدف
+
+| Object | Engine/type | مسئولیت |
 |---|---|---|
-| P0 | `ReplacingMergeTree(updated_at)` فقط پنجره را dedup می‌کند؛ شمارش event از قبل اشتباه باشد FINAL درستش نمی‌کند. | dedup رویداد در Spark، snapshot کامل، تست restart قبل از reconcile |
-| P0 | دو stateful operator (dedup و aggregation) در یک query با Update/Complete در Spark 3.5 و نسخه‌های معمول پشتیبانی نمی‌شود. | Append در یک query (پیشنهاد ۱.۱)، مشروط به smoke test؛ در صورت نیاز Update، دو query با clean durable sink. correctness check را خاموش نکنید. |
-| P0 | `updated_at DEFAULT now64` نسخه ingest است؛ retry دیرهنگام می‌تواند snapshot قدیمی را برنده کند. | در v1 فعلی یک writer، اجرای ترتیبی، retry همان batch، replay کامل در staging و swap؛ پیشنهاد ارتقا revision UInt64 پایدار بر اساس epoch/run. |
-| P0 | replay از ابتدا با checkpoint تازه روی مقصد زنده می‌تواند شمارش‌ها را موقتاً کم/کهنه کند یا پنجره حذف‌شده باقی بماند. | replay در staging یا محیط ایزوله، بعد از drain و اعتبارسنجی publish؛ checkpoint و raw snapshot ثبت شود. |
-| P0 | batch MergeTree + TRUNCATE + append، هنگام شکست یا retry مقصد ناقص یا تکراری می‌شود. | staging برای هر run، validate و Atomic EXCHANGE توسط مالک DB؛ Spark writer مجوز TRUNCATE/DROP نداشته باشد. |
-| P0 | script reconcile v2 فقط `count()>0` و diff بر پایه C/D/F چک می‌کند؛ ممکن است batch ناقص ولی ناتهی باشد و نتیجه غلط publish شود. | verify manifest/raw count + job success + uniqueness + invariants + exact key diff و پوشش دامنه قبل از swap. |
-| P0 | SQL فعلی نرخ و denominators را DEFAULT/ستون عادی دارد؛ Spark می‌تواند مقدار نادرست بفرستد؛ diff فقط C/D/F و region است. | rate را نفرستید، هر دو denominator اجباری و validate؛ در migration ترجیحاً ALIAS/MATERIALIZED یا CHECK مناسب با هماهنگی JDBC. diff را به denominator و نرخ NULL-safe گسترش دهید. |
-| P1 | `dim_cells` insert CSV بدون لیست ستون و timestamp خودکار ممکن است به پیش‌فرض‌ها/تنظیمات format وابسته شود؛ تکرار فیزیکی دارد. | explicit column list + verify unique FINAL؛ inventory ثابت و load پیش از jobs. |
-| P1 | v1: ۵ جدول، نسخه دیگر ۶ جدول/۳ view، SQL واقعی ۶ جدول/۴ view. | SQL فعلی + اصلاحات توافقی تنها مرجع DDL باشد. |
-| P1 | `source='streaming'` در final v2 حتی در صورت کپی از batch به معنی «تطابق با stream» است نه منبع فیزیکی. | معنا را مستند کنید؛ ترجیحاً `matched_stream` / `reconciled` بعد از توافق؛ فعلاً همان مقادیر موجود. |
-| P1 | `EXCHANGE` برای final و alert جداست؛ تراکنش چندجدولی ندارد. | قفل اجرای reconciliation، ساخت هر دو staging از یک snapshot، verify، publish و ثبت run status؛ API/BI هنگام publish وضعیت را مشخص کند. |
-| P1 | `pipeline_metrics` append است و retry ممکن است تکرار بسازد؛ late ستون ندارد. | run ID ثابت + یک رکورد خلاصه نهایی، یا unique key منطقی؛ افزودن late_rows/epoch/raw hash/watermark و history diff پس از توافق. |
-| P0 | Append پنجره‌های انتهایی replay محدود و Fixture را ممکن است منتشر نکند. | diff پوشش بسته‌شده و tail جدا؛ fixture quality evidence، Final کامل از Batch. |
-| P1 | داشبورد Final پیش از reconcile خالی است؛ refresh 5s مسئله زمان تاریخی را حل نمی‌کند. | Live از stream، Final از final، بازه absolute UTC، برچسب وضعیت. |
-| P1 | SQL اولیه GRANT همه جداول به spark_writer و Grafana گسترده است. | writer جدا برای stream/batch، reader برای view؛ مدیر DB staging/publish؛ API read-only. |
-| P1 | نسخه‌های ادعایی `26.8.55.16`, Grafana `13.3.1`, plugin `4.25.0` در v2 از نظر pull و smoke test تایید نشده‌اند؛ ادعای LTS ماه‌های ۳ و ۸ هم بدون مرجع قطعی است. | پین نسخه واقعی موجود + digest/ثبت pull، تست driver و provisioning؛ تگ latest نزنید. |
-| P2 | RAM/سرعت بکاپ تخمینی، مقایسه FINAL بدون FINAL ممکن است خروجی نابرابر بدهد. | اندازه‌گیری واقعی و مقایسه فقط روی خروجی معادل؛ Parquet vs JSONL.gz برای benchmark اجباری مناسب‌تر است. |
+| dim_cells | MergeTree | inventory ثابت و یکتا |
+| cdr_clean_stream | ReplacingMergeTree | رخدادهای بسته‌شده؛ کلید (run_id,event_id) |
+| cdr_clean_batch_stage | MergeTree | رخدادهای معتبر یکتای Batch؛ stage قفل‌شده |
+| kpi_cell_minute_batch | MergeTree | مرجع Batch منتشرشده |
+| kpi_cell_minute_batch_stage | MergeTree | staging اختصاصی و کنترل‌شده |
+| kpi_cell_minute_final | MergeTree | snapshot نهایی با source |
+| pipeline_metrics | MergeTree | خلاصه پایانی اجرا |
+| stream_progress | MergeTree | marker انتشار batch |
+| v_alert_run_state | View | Run جاری و max(published_batch_id) |
+| v_kpi_stream | View | رخداد منتشرشده یکتا → KPI |
+| v_kpi_final | View | Final snapshot یکتا؛ بدون FINAL |
+| v_reconciliation_diff | View | اختلاف کامل Stream/Batch |
+| v_final_diff | View | اختلاف Final/Batch |
+| v_active_alerts | View | یک تصمیم برای هر cell inventory |
+| v_alert_history | View | پنجره‌های مشمول incident نهایی |
 
-مهم: این سند قرارداد فعلی را نگه داشته تا تیم به‌سرعت کار کند؛ تغییر revision/constraint/ستون‌های اضافی migration پیشنهادی است و در SQL تحویلی وجود ندارد. پیش از تغییر اسکیما همه اعضا توافق کنند.
+هدف ۸ جدول و ۷ View در هر DB (۲۴ جدول و ۲۱ View در سه DB)، بدون staging موقت. `v_kpi_stream_published` قبلی در v_kpi_stream ادغام می‌شود؛ `v_alerts_stream` و `v_alerts_final` مستقل حذف/ادغام می‌شوند. اگر برای reuse لازم شد helper View غیر فیزیکی افزوده شود، تعداد در SQL نهایی اصلاح شود. `cell_alerts` و `threshold_breach_flag` جزء schema هدف نیستند. نرخ‌ها در Batch/Stage/Final همچنان MATERIALIZED، در Stream به‌صورت expression در View. هیچ reader جدید به `kpi_cell_minute_stream` فیزیکی یا `cdr_clean_batch_stage` وابسته نشود. برای API قدیمی compatibility alias فقط با توافق، نه جدول duplicate.
 
-## ۵. اسکیما و قرارداد نوشتن
+**ساده‌سازی Engine:** `dim_cells` با `MergeTree ORDER BY cell_id`، inventory فقط یک‌بار پیش از اجرا بارگذاری و count/unique کنترل شود. `kpi_cell_minute_final` با `MergeTree ORDER BY (cell_id,window_start)` و full snapshot + stage/EXCHANGE منتشر شود؛ هیچ append مستقیم یا replacement version برای Final نداریم. `v_kpi_final` یک SELECT صریح (۸ ستون، rateها، source و updated_at) بدون FINAL است. `updated_at` فقط زمان درج DB است. پیش از publish یکتایی کلید و exact diff الزامی است؛ MergeTree قید unique ندارد.
 
-### ۵.۱. وضعیت اسکیما `01_init.sql` (نسخه ۱.۴)
+### ۴.۲. قرارداد رخدادهای بسته‌شده (Streaming → ClickHouse)
 
-در هر سه دیتابیس ساختار یکسان: ۶ جدول اصلی + ۱ جدول Batch stage + ۱ جدول live_alert_control + ۱۰ ویو (۲۴ جدول و ۳۰ ویو در کل، پیش از staging موقت). `ORDER BY` در ClickHouse کلید مرتب‌سازی و مبنای replacement است، unique constraint تراکنشی نیست. ستون‌های پر تکرار `LowCardinality(String)` دیکشنری دارند؛ کارایی بسته به workload؛ `UInt64` برای counts و `Bool` برای active. Partitioning، Distributed و Replicated برای ۲۰k KPI لازم نیست. برای توسعه طولانی می‌توان ماهانه partition کرد، اما یک کلید باید در یک partition بماند.
+هر سطر یک تلاش تماس معتبر است، نه KPI. `run_id` و `batch_id` برای جداسازی و انتشار کنترل‌شده افزوده شده‌اند؛ قرارداد هشت ستون KPI دیگر قرارداد writer مسیر Streaming نیست، بلکه schema مشترک KPI محاسبه‌شده در ClickHouse است. هیچ نرخ، شمارنده یا Flag هشدار از Streaming ارسال نمی‌شود. نام outcome دقیقاً مطابق فایل واقعی و بدون کوتاه‌سازی است.
 
-| جدول | موتور / کلید | مالک نوشتن | مصرف |
+| ستون اجباری | Spark | ClickHouse | منشأ و قاعده |
 |---|---|---|---|
-| dim_cells | ReplacingMergeTree(updated_at) / cell_id | DB | Spark/API/Grafana |
-| kpi_cell_minute_stream | ReplacingMergeTree(updated_at) / cell_id, window_start | Streaming | live, diff |
-| kpi_cell_minute_batch | MergeTree / cell_id, window_start | DB publish از Batch stage | مرجع |
-| kpi_cell_minute_batch_stage | MergeTree / cell_id, window_start | Batch writer تحت قفل | موقت، بدون reader عمومی |
-| kpi_cell_minute_final | ReplacingMergeTree(updated_at) / cell_id, window_start | DB reconciliation | final API/BI |
-| cell_alerts | MergeTree / window_start, cell_id | DB | alerts |
-| pipeline_metrics | MergeTree / recorded_at, pipeline_type | هر job با مجوز محدود | observability |
-| live_alert_control | MergeTree / revision | ناشر واحد Driver/orchestrator | frontier تأییدشده، lifecycle، freshness |
+| run_id | String | String | شناسه اجرای منطقی، ثابت هنگام restart؛ Replay مستقل |
+| batch_id | Long | UInt64 | شناسه Micro-batch در checkpoint همان query؛ نامنفی |
+| event_id | String | String | شناسه یکتای تلاش در dataset؛ immutable |
+| subscriber_id | String | String | شناسه مصنوعی؛ فقط برای trace و validation |
+| cell_id | String | String | شناسه inventory ثابت |
+| region_id | String | LowCardinality(String) | از inventory یکتا و freeze شده |
+| start_ts | Timestamp | DateTime64(3,'UTC') | شروع تماس؛ <= end_ts |
+| end_ts | Timestamp | DateTime64(3,'UTC') | زمان رویداد؛ نه زمان ورود |
+| window_start | Timestamp | DateTime('UTC') | floor دقیقه end_ts |
+| outcome | String | LowCardinality(String) | COMPLETED / DROPPED / FAILED |
+| schema_version | Integer | UInt32 | مقدار ۱ |
 
-سه جدول KPI هشت ستون مشترک اجباری برای ارسال دارند:
+`window_end = window_start + 60s` در Spark برای finalization استفاده می‌شود و در مقصد از start قابل محاسبه است؛ ارسال نمی‌شود. `inserted_at` را DB تولید می‌کند. ترتیب ستون‌ها صریح؛ همه non-null؛ هیچ تبدیل timezone محلی یا truncate زیرثانیه‌ای بدون سیاست پذیرفته نیست (داده فعلی دقت ثانیه دارد). Raw Archive و offsetهای Run حفظ شوند؛ فقط رکوردهای ردشده و نمونه Trace به payload/offset در evidence نیاز دارند، نه audit جداگانه همه رخدادها. فایل‌ها و log حاوی subscriber_id فقط در محیط مجاز؛ API عمومی و Grafana آن را نمایش ندهند.
 
-| ستون | Spark | ClickHouse | معنی |
-|---|---|---|---|
-| cell_id | StringType | String | شناسه |
-| window_start | TimestampType | DateTime('UTC') | ثانیه ۰۰ |
-| region_id | StringType | LowCardinality(String) | از inventory |
-| completed_cnt | LongType | UInt64 | C |
-| dropped_cnt | LongType | UInt64 | D |
-| failed_cnt | LongType | UInt64 | F |
-| established_cnt | LongType | UInt64 | C+D |
-| total_attempts | LongType | UInt64 | C+D+F |
-
-تمام هشت ستون non-null. Spark Long signed است؛ count منفی یا بیش از signed range پذیرفته نیست (داده پروژه بسیار کمتر است). `drop_rate,fail_rate Nullable(Float64) MATERIALIZED` و `threshold_breach_flag UInt8 MATERIALIZED` را ارسال نکنید تا ClickHouse خودش حساب کند. `updated_at DateTime64(3,'UTC') DEFAULT now64(3)` برای stream/final، `computed_at` برای batch. `source LowCardinality(String)` فقط final و مالک DB صریحاً streaming/reconciled را تعیین می‌کند (CHECK). هیچ تیم Spark به final/alerts ننویسد. در JDBC explicit select و append؛ از overwrite استفاده نکنید (ممکن است جدول Drop/Recreate شود). برای connector منتخب smoke test روی Bool، UInt64، UTC، MATERIALIZED و DEFAULT الزامی.
-
-نمونه واقعی dev برای CELL0001 دقیقه 00:02: `C=23,D=1,F=1,established=24,total=25,drop=4.1666667%,fail=4%`:
+### ۴.۳. DDL نمونه رخداد و کنترل (فقط dev؛ پیشنهادی و تست‌نشده)
 
 ```sql
-INSERT INTO telecom_dev.kpi_cell_minute_stream
-(cell_id,window_start,region_id,completed_cnt,dropped_cnt,failed_cnt,established_cnt,total_attempts)
-VALUES ('CELL0001','2026-01-01 00:02:00','R1',23,1,1,24,25);
+CREATE TABLE telecom_dev.cdr_clean_stream
+(
+    run_id String,
+    batch_id UInt64,
+    event_id String,
+    subscriber_id String,
+    cell_id String,
+    region_id LowCardinality(String),
+    start_ts DateTime64(3,'UTC'),
+    end_ts DateTime64(3,'UTC'),
+    window_start DateTime('UTC'),
+    outcome LowCardinality(String),
+    schema_version UInt32,
+    inserted_at DateTime64(3,'UTC') DEFAULT now64(3),
+    CONSTRAINT nonempty CHECK notEmpty(run_id) AND notEmpty(event_id)
+       AND notEmpty(subscriber_id) AND notEmpty(cell_id) AND notEmpty(region_id),
+    CONSTRAINT valid_time CHECK start_ts <= end_ts
+       AND window_start = toStartOfMinute(end_ts),
+    CONSTRAINT valid_outcome CHECK outcome IN ('COMPLETED','DROPPED','FAILED'),
+    CONSTRAINT valid_schema CHECK schema_version = 1
+)
+ENGINE = ReplacingMergeTree
+ORDER BY (run_id,event_id);
+
+CREATE TABLE telecom_dev.stream_progress
+(
+    run_id String,
+    published_batch_id UInt64,
+    published_at DateTime64(3,'UTC') DEFAULT now64(3),
+    CONSTRAINT nonempty_run CHECK notEmpty(run_id)
+)
+ENGINE = MergeTree ORDER BY (run_id,published_batch_id);
+
+CREATE VIEW telecom_dev.v_alert_run_state AS
+SELECT any(p.run_id) AS run_id, max(p.published_batch_id) AS published_batch_id,
+       max(p.published_at) AS published_at
+FROM telecom_dev.stream_progress AS p
+HAVING uniqExact(p.run_id)=1;
+
 ```
 
-این مثال را فقط در محیط تست خالی اجرا کنید؛ نباید وارد داده اصلی به‌عنوان رکورد اضافی شود.
+`ORDER BY (run_id,event_id)` عمداً کلید immutable است؛ اگر فقط `(cell_id,window_start)` باشد تماس‌های متفاوت از بین می‌روند. برای MVP partition زمانی اضافه نکرده‌ایم تا رخداد یکسان در partition متفاوت قرار نگیرد. درج تکراری identical منطقی با FINAL یک‌بار شمرده می‌شود؛ `ReplacingMergeTree` uniqueness constraint نیست. هیچ `OPTIMIZE ... FINAL` دائمی لازم نیست. CHECKها فقط اعتبار درون سطر را می‌سنجند؛ inventory و commit را اثبات نمی‌کنند.
 
-### ۵.۲. تشریح ReplacingMergeTree و FINAL
-
-در MergeTree هر insert یک یا چند part می‌سازد. Merge پس‌زمینه نسخه‌های هم‌کلید را در ReplacingMergeTree حذف می‌کند؛ زمان آن تضمین نشده. `SELECT ... FINAL` در خواندن جایگزینی منطقی انجام می‌دهد و داده دیسک را الزاماً بازنویسی نمی‌کند. از `OPTIMIZE FINAL` در هر batch استفاده نکنید. مثال فرضی Update: snapshot اول C20,D5,F1 و دوم C30,D15,F2؛ خروجی منطقی C30,D15,F2 است نه جمع C50,D20,F3. در Append عادی، retry همان پنجره باید snapshot یکسان بدهد، نه شمارنده متفاوت. `FINAL` فقط جدیدترین نسخه بر اساس version را انتخاب می‌کند؛ timestamp هم‌ارزش/نسخه قدیمی با زمان درج جدید مشکل‌ساز است. برای اجرای فعلی ترتیبی و تک‌نویسنده، retry همان snapshot و عدم replay همزمان شرط قرارداد است. پیشنهاد قوی‌تر برای migration: `revision UInt64` یکتا/monotonic در هر کلید و در retry ثابت، با epoch namespace و batch_id؛ replay جدید در staging از صفر، نه reset revision روی مقصد قبلی. `updated_at` همچنان برای audit بماند. این migration نیازمند DDL جدید و هماهنگی تیم است.
-
-### ۵.۳. ویوها
-
-ویوهای افزوده ۱.۴: `v_alert_run_state` (آخرین revision)، `v_kpi_stream_published` (تا cutoff تأییدشده)، `v_alerts_stream` و `v_alerts_final` (دقایق run متوالی)، `v_active_alerts` (وضعیت هر cell و آخرین تصمیم شناخته‌شده)، `v_alert_history` (یک سطر در هر incident نهایی). Live dashboard از published view و Alert Rule از network_value در active view می‌خواند؛ audit از v_kpi_stream بدون محدودیت cutoff. فرهنگ داده metadata و state در runbook آمده است.
-
-`v_kpi_stream` و `v_kpi_final` با FINAL؛ `v_reconciliation_diff` اختلاف پیش از اصلاح stream/batch؛ `v_final_diff` اختلاف final/batch پس از اصلاح. در SQL نسخه ۱.۳ `UNION ALL` + GROUP BY + `countIf` + `uniqExact` برای شناسایی missing/extra/duplicate logical و اختلاف C/D/F/region و denominators استفاده شده و به `join_use_nulls` وابسته نیست. ویوهای diff نسخه ۱.۳ denominatorها را هم می‌سنجند؛ نرخ‌ها materialized تابع قطعی شمارنده‌ها هستند؛ کنترل زیر برای اطمینان همچنان لازم است. در زمانی که Batch منتشر نشده diff معنا ندارد. پس از اصلاح، v_final_diff باید خالی باشد اما v_reconciliation_diff ممکن است عمداً ناتهی باقی بماند (مدرک داده دیررس و tail طبیعی Append).
+### ۴.۴. Aggregation View (بدون Incremental MV)
 
 ```sql
--- روی هر جدول منطقی قبل از publish، {db/table} جایگزین واقعی شود
-SELECT count() AS bad_rows FROM telecom_dev.v_kpi_stream
-WHERE established_cnt != completed_cnt + dropped_cnt
-   OR total_attempts != completed_cnt + dropped_cnt + failed_cnt
-   OR toUnixTimestamp(window_start) % 60 != 0
-   OR total_attempts = 0
-   OR (isNull(drop_rate) != (established_cnt = 0))
-   OR (established_cnt > 0 AND abs(drop_rate - 100.0*dropped_cnt/established_cnt) > 1e-9)
-   OR (isNull(fail_rate) != (total_attempts = 0))
-   OR (total_attempts > 0 AND abs(fail_rate - 100.0*failed_cnt/total_attempts) > 1e-9);
+CREATE VIEW telecom_dev.v_kpi_stream AS
+SELECT cell_id, window_start, region_id,
+       countIf(outcome='COMPLETED') AS completed_cnt,
+       countIf(outcome='DROPPED') AS dropped_cnt,
+       countIf(outcome='FAILED') AS failed_cnt,
+       completed_cnt + dropped_cnt AS established_cnt,
+       count() AS total_attempts,
+       100.0*dropped_cnt/nullIf(established_cnt,0) AS drop_rate,
+       100.0*failed_cnt/nullIf(total_attempts,0) AS fail_rate
+FROM
+(
+    SELECT run_id,batch_id,event_id,cell_id,region_id,window_start,outcome
+    FROM telecom_dev.cdr_clean_stream FINAL
+) AS e
+CROSS JOIN telecom_dev.v_alert_run_state AS r
+WHERE e.run_id=r.run_id
+  AND e.batch_id <= r.published_batch_id
+GROUP BY cell_id,window_start,region_id;
 ```
 
-### ۵.۴. متریک‌ها و Trace
+این View فقط داده منتشرشده را برمی‌گرداند؛ Run جاری تنها یک شناسه دارد. قبل از Reconciliation writerها را متوقف و snapshot/marker را freeze کنید. برای Live از یک اجرای Query روی KPI منتشرشده استفاده کنید؛ تغییر همزمان marker نباید مبنای ادعای snapshot تراکنشی باشد. SQL نمونه است؛ FINAL، join، retry و concurrency روی ClickHouse واقعی تست شود. grain یک cell/minute و region ثابت است؛ duplicate logical key در KPI به معنی FAIL.
 
-`pipeline_metrics` فعلی: run_id String، pipeline_type LowCardinality(String)، input_rows/valid_rows/duplicate_rows/rejected_rows Nullable(UInt64)، duration_sec Float64، status LowCardinality(String)، kafka_lag Nullable(UInt64)، recorded_at DateTime64(3,UTC) default. یک رکورد خلاصه برای هر اجرای منطقی، نوع streaming/batch/reconciliation (fixture با DB جدا) و status SUCCESS/FAILED؛ در جریان طولانی progress log جدا. `valid_rows` را unique accepted تعریف کنید (قبل از حذف late) و `input=valid+duplicate+rejected` در شرایط تک‌دلیل. `late_rows` زیرمجموعه معتبر و جدا در evidence JSON؛ `accepted_for_kpi=valid-late` فقط وقتی late شمارش دقیق رویداد یکتا ثبت شده؛ در Append این عدد لزوماً با SUM attempts منتشرشده برابر نیست، چون tail هنوز pending است. lag backlog offset نه delay زمانی؛ batch lag=NULL. برای state operator droppedRows metrics به تنهایی شمارنده یکتای کل late فرض نشود. اگر شمارش قطعی نیست DB مقدار NULL و در log دلیل ثبت شود. run metrics با retry نباید SUM خام شود. برای ردیابی event، raw file/line یا topic-partition-offset، event_id، outcome، window key، وضعیت validation و sink snapshot ثبت یا قابل بازسازی باشد. جدول raw در ClickHouse اجباری نیست؛ آرشیو خارجی کافی و سبک‌تر است.
+چرا Incremental MV نه؟ فقط روی insert block اجرا می‌شود؛ اگر duplicate در source درج و شمرده شود، merge بعدی source شمارنده مقصد را اصلاح نمی‌کند. Normal View پس از FINAL این ریسک را ندارد. Refreshable MV با recompute کامل یک گزینه آتی بعد از benchmark است. منبع: https://clickhouse.com/docs/engines/table-engines/mergetree-family/replacingmergetree و https://clickhouse.com/docs/materialized-view/incremental-materialized-view .
 
-### ۵.۵. تکمیل فرهنگ داده کل دیتابیس و SQL v1.3
+### ۴.۴.۱. قرارداد و Aggregation مسیر Batch
 
-### تغییرات اجرایی نسبت به 01_init.sql اولیه
+هر سطر یک تلاش تماس معتبر یکتا از Raw Archive مستقل است؛ همه ۹ ستون non-null و به ترتیب زیر ارسال شوند. `run_id` در summary و قفل stage ثبت می‌شود، نه در payload؛ `batch_id` جریانی برای Batch لازم نیست. Batch هیچ شمارنده یا نرخ KPI نمی‌فرستد.
 
-در نسخه ۱.۴ کنار این سند، `01_init.sql` آمادهٔ **راه‌اندازی تازه** است. ۳ دیتابیس با ENGINE=Atomic، ۸ جدول فیزیکی + ۱۰ view برای هر DB. شرح تغییرات نسخه ۱.۳ در ادامه همچنان معتبر است مگر صراحتاً در ۱.۴ اصلاح شده باشد. سایر stagingها (Replay/Final/Alerts) به درخواست مالک DB ساخته می‌شوند. کلید و موتور اصلی جدول‌ها حفظ شده‌اند. این تغییرات هنوز مصوب تیم یا تست end-to-end نیستند.
-
-| تغییر | علت / اثر |
-|---|---|
-| `COMMENT` برای تمام ستون‌های جدول‌ها | Data dictionary داخل DB (`system.columns.comment` و `DESCRIBE TABLE`)؛ متن انگلیسی فنی، توضیح فارسی در MD. |
-| `MATERIALIZED` به جای DEFAULT در `drop_rate` و `fail_rate` | فقط DB نرخ را محاسبه کند؛ هشت ستون اجباری بدون تغییر. viewهای Stream و Final projection صریح دارند. |
-| `CHECK` روی کلید nonempty، alignment دقیقه، دو denominator و total مثبت | کنترل سریع invariant؛ جایگزین کنترل dedup، uniqueness، inventory و scope نیست. |
-| `kpi_cell_minute_batch_stage` | جدول واقعاً ایجاد می‌شود؛ مالک DB stage خالی و قفل را تضمین، کنترل و EXCHANGE می‌کند. |
-| `source` نهایی بدون DEFAULT و با CHECK | DB owner باید منشأ را صریحاً تعیین کند؛ جلوگیری از برچسب streaming پیش‌فرض اشتباه. |
-| `pipeline_metrics` چهار count nullable، نوع/status با CHECK | unknown با صفر جایگزین نشود؛ در fixture همان نوع streaming/batch، جداسازی در DB. counts قابل مقایسه باید جمع صحیح داشته باشند. |
-| diff views | denominatorها در comparison، ستون‌های جمع آنها و region_variants؛ نرخ‌ها تابع قطعی counts هستند و جدا در invariants بررسی می‌شوند. |
-| alert CHECK | threshold و حداقل طول run بررسی می‌شود؛ SQL ایجاد alert مسئول اثبات adjacency است. |
-
-`CREATE TABLE IF NOT EXISTS` migration نیست و `CREATE OR REPLACE VIEW` ممکن است view موجود را عوض کند. **روی volume موجود بی‌محابا اجرا نکن**؛ ابتدا backup و restore آزمایشی، سپس migration کنترل‌شده یا volume جدید و انتقال داده با لیست explicit و validation. از `docker compose down -v` برای اعمال تغییرات استفاده نکن؛ داده را پاک می‌کند. در fresh init، SQL بدون credential است و کاربران/GRANTها از اسکریپت جدا تنظیم می‌شوند. Spark writers فقط INSERT در مقصد خود و metrics و SELECT لازم دارند. `insert_allow_materialized_columns` خاموش بماند. 
-
-### فرهنگ ستون‌های غیر KPI (مالک DB)
-
-**dim_cells**: یک سطر منطقی در هر cell_id؛ بارگذاری inventory پیش از Spark؛ ReplacingMergeTree(updated_at)، برای lookup منطقی FINAL. اطلاعات cell ثابت و hash inventory ثبت شود. 
-
-| ستون | ClickHouse | منشأ و تعریف | مثال / کنترل |
+| ستون | Spark | ClickHouse | قاعده |
 |---|---|---|---|
-| `cell_id` | String | inventory CSV، کلید سلول | CELL0001؛ nonempty و unique در snapshot |
-| `region_id` | LowCardinality(String) | inventory CSV، منطقه سلول | R1؛ nonempty، یک منطقه برای cell |
-| `technology` | LowCardinality(String) | inventory CSV، فناوری | 4G/5G؛ مقادیر baseline؛ نه KPI outcome |
-| `capacity_mbps` | UInt32 | inventory CSV، ظرفیت اسمی به Mbps | 200؛ ظرفیت نه نرخ مصرف لحظه‌ای؛ unsigned و schema درست |
-| `active` | Bool | inventory CSV، پرچم فعال بودن | true؛ در baseline همه true؛ فیلتر تماس نیست |
-| `updated_at` | DateTime64(3,'UTC') | DB default زمان درج و نسخه replacement | timestamp UTC؛ Spark ارسال نمی‌کند |
+| event_id | StringType | String | یکتا در snapshot |
+| subscriber_id | StringType | String | غیرخالی |
+| cell_id | StringType | String | عضو inventory |
+| region_id | StringType | LowCardinality(String) | از inventory همان snapshot |
+| start_ts | TimestampType | DateTime64(3,'UTC') | UTC و <= end_ts |
+| end_ts | TimestampType | DateTime64(3,'UTC') | Event Time |
+| window_start | TimestampType | DateTime('UTC') | floor دقیقه end_ts |
+| outcome | StringType | LowCardinality(String) | COMPLETED / DROPPED / FAILED |
+| schema_version | IntegerType | UInt32 | ۱ |
 
-**cell_alerts**: یک ردیف به ازای هر دقیقه qualifying در یک run متوالی حداقل دو دقیقه‌ای؛ نه یک ردیف برای کل incident. مالک DB از Final می‌سازد، Spark نباید بنویسد. کلید مرتب‌سازی `(window_start,cell_id)`، MergeTree؛ publish snapshot با stage و کنترل uniqueness. 
-
-| ستون | نوع | نحوه تولید و کنترل | مثال |
-|---|---|---|---|
-| `cell_id` | String | از Final، سلول اختلال | CELL0002 |
-| `region_id` | LowCardinality(String) | از Final همان پنجره | R2 |
-| `window_start` | DateTime('UTC') | ابتدای دقیقه qualifying | 2026-01-01 00:07:00 |
-| `drop_rate` | Float64 | نرخ همان پنجره در Final؛ `established>=15` و `5*D>established`؛ nonnull >20 | dev 13/24×100≈54.1667 |
-| `established_cnt` | UInt64 | C+D از Final؛ حداقل 15 | dev 24 |
-| `run_start` | DateTime('UTC') | اولین دقیقه run متوالی همان سلول؛ gap run را قطع می‌کند | dev 00:05 |
-| `run_windows` | UInt64 | تعداد کل دقیقه‌های run، یکسان در همه ردیف‌های همان run، نه شمارنده تجمعی | 4 |
-| `detected_at` | DateTime64(3,'UTC') | DB default زمان تولید snapshot هشدار؛ نه زمان رخداد | زمان درج UTC |
-
-فقط runهای با حداقل ۲ دقیقه متوالی وارد جدول شوند. incident count = `uniqExact(tuple(cell_id,run_start))`، تعداد سطرها = alert windows. داده dev و standard هرکدام ۸ پنجره و ۲ incident. مثال سلول CELL0002 در dev چهار دقیقه 00:05–00:08؛ زمان‌های فوق UTC. `source` در Final فقط منشأ تطبیق است، نه اثبات اجرای موفق Stream. 
-
-**ویوها**: `v_kpi_stream` و `v_kpi_final` شامل ۸ ستون اصلی، دو نرخ و timestamp؛ Final علاوه بر آن `source`. viewهای diff هر سطر یک کلید اختلاف (`cell_id`,`window_start`)؛ `in_stream`/`in_final` و `in_batch` تعداد سطر منطقی در طرف‌ها (۰ یعنی absent، ۱ انتظار عادی)؛ `stream_completed`/`final_completed`, `batch_completed` و مشابه `*_dropped`, `*_failed`, `*_established`, `*_attempts` مجموع شمارنده‌های طرف مربوط؛ absence با count side معلوم می‌شود نه با صفر sum؛ `region_variants` تعداد regionهای distinct بین سطرهای موجود. `uniqExact` روی tuple region و counts اختلاف را تشخیص می‌دهد، حتی اگر مجموع جهانی برابر باشد. Diff قبل از publish Batch معتبر نیست، و after Final باید صفر باشد. اختلاف raw Stream را با نوشتن Batch در Stream پنهان نکن.
-
-### Smoke-test الزامی SQL تازه و قرارداد
-
-1. روی volume/ClickHouse تازه، نسخه pinned را اجرا و `01_init.sql` را apply کن. `SELECT version(),timezone()`، `SHOW CREATE TABLE` برای هر جدول و `SELECT database,name,engine FROM system.tables WHERE database IN (...)`؛ در هر DB باید ۸ جدول و ۱۰ View باشد (قبل از ساخت stagingهای اضافی). در `system.columns` comment، type، default_kind و default_expression را بررسی کن؛ نرخ‌ها و threshold_breach_flag MATERIALIZED، timestampها DEFAULT، source بدون DEFAULT.
-2. با داده آموزشی در محیط ایزوله (fixture آزمایشی تازه، نه DB اصلی) درج ۸ ستون نمونه زیر و خواندن `v_kpi_stream`. سپس درج duplicate عیناً و انتظار یک سطر منطقی؛ invalid denominator/دقیقه/total صفر باید خطا بدهند. درج مستقیم rate با materialized flag خاموش باید رد شود. این آزمون‌ها را جدا اجرا کن، خطای مورد انتظار را PASS ثبت کن؛ در یک multiquery که با خطا متوقف می‌شود همه تست‌ها اجرا نمی‌شوند.
-3. Batch stage: درج دو سطر نمونه، شمارش و unique keys و rate explicit؛ EXCHANGE در DB Atomic فقط با تأیید owner؛ stage قدیمی را تا verification حفظ کن. با تغییر یک شمارنده و denominator در نمونه Batch، diff view باید یک کلید اختلاف بدهد؛ با Final بازسازی‌شده مطابق Batch، `v_final_diff` صفر. Fixture واقعی سپس در محیط پاک اجرا شود.
-4. آزمون JDBC با نسخه connector انتخابی، UTC، UInt64، String/LowCardinality، NULL metric و MATERIALIZED، explicit column list؛ همان کاربر محدود، نه admin. در Spark قبل از write، schema validator قرارداد را فراخوانی کن. اگر JDBC با materialized metadata مشکل داشت، کانکتور سازگار یا HTTP با لیست ستون explicit انتخاب و دوباره تست کن؛ نرخ‌ها را به خروجی Spark اضافه نکن.
-5. تست Backup Native با explicit columns بدون materialized؛ نرخ‌ها هنگام restore دوباره محاسبه می‌شوند؛ compare منطقی per-key، rates و source. آزمون کنترل ACL/GRANT روی stage و viewها بعد از EXCHANGE هم لازم است؛ مجوزها را بعد از swap بررسی کن. این فایل SQL در محیط فعلی server اجرا نشده است؛ نتیجه PASS را بعد از اجرای واقعی ثبت کن.
+مقصد مستقیم `cdr_clean_batch_stage` در DB مربوطه است. فقط یک Batch run با قفل مالک DB مجاز است. جدول staging با MergeTree عادی و کلید event_id است؛ Spark قبل از نوشتن dedup می‌کند، اما retry JDBC می‌تواند duplicate فیزیکی ایجاد کند. در پایان load یکتایی و تعداد رخدادها کنترل شود؛ stage ناقص یا تکراری را publish نکنید، با پاک‌سازی توسط DB owner کل load را دوباره اجرا کنید. هیچ ReplacingMergeTree یا marker اضافی برای Batch لازم نیست؛ stage پیش از انتشار به reader ارائه نمی‌شود. stage تا پایان validation/reconciliation و ثبت evidence حفظ و سپس قابل پاک‌سازی است؛ raw اصلی قابل بازسازی می‌ماند.
 
 ```sql
--- Only in a fresh disposable fixture database
-INSERT INTO telecom_fixture.kpi_cell_minute_stream
+-- فقط در محیط تازه/مهاجرت کنترل‌شده؛ نمونه dev، برای DBهای دیگر تکرار شود.
+CREATE TABLE telecom_dev.cdr_clean_batch_stage
+(
+    event_id String,
+    subscriber_id String,
+    cell_id String,
+    region_id LowCardinality(String),
+    start_ts DateTime64(3,'UTC'),
+    end_ts DateTime64(3,'UTC'),
+    window_start DateTime('UTC'),
+    outcome LowCardinality(String),
+    schema_version UInt32
+)
+ENGINE = MergeTree ORDER BY event_id;
+
+-- پس از موفقیت کامل load و توقف writer؛ انتظار: n=unique_events=valid_rows ثبت‌شده
+SELECT count() AS n, uniqExact(event_id) AS unique_events
+FROM telecom_dev.cdr_clean_batch_stage;
+
+-- انتظار invalid=0؛ inventory/scope نیز جداگانه با snapshot ثابت کنترل شود.
+SELECT count() AS invalid
+FROM telecom_dev.cdr_clean_batch_stage
+WHERE empty(event_id) OR empty(subscriber_id) OR empty(cell_id) OR empty(region_id)
+   OR start_ts > end_ts OR window_start != toStartOfMinute(end_ts)
+   OR outcome NOT IN ('COMPLETED','DROPPED','FAILED') OR schema_version != 1;
+
+-- DB owner؛ فقط پس از تأیید stage رخداد و خالی بودن stage KPI
+INSERT INTO telecom_dev.kpi_cell_minute_batch_stage
 (cell_id,window_start,region_id,completed_cnt,dropped_cnt,failed_cnt,established_cnt,total_attempts)
-VALUES ('CELL0001','2026-01-01 00:02:00','R1',1,1,1,2,3),
-       ('CELL0001','2026-01-01 00:03:00','R1',0,0,1,0,1);
-SELECT cell_id,window_start,drop_rate,fail_rate
-FROM telecom_fixture.v_kpi_stream ORDER BY window_start;
--- expected: 50 / 33.3333; NULL / 100
--- Run independently: expected error (established count mismatch)
-INSERT INTO telecom_fixture.kpi_cell_minute_stream
-(cell_id,window_start,region_id,completed_cnt,dropped_cnt,failed_cnt,established_cnt,total_attempts)
-VALUES ('CELL0001','2026-01-01 00:04:00','R1',1,1,1,3,3);
+SELECT cell_id,window_start,region_id,
+       countIf(outcome='COMPLETED') AS completed_cnt,
+       countIf(outcome='DROPPED') AS dropped_cnt,
+       countIf(outcome='FAILED') AS failed_cnt,
+       completed_cnt+dropped_cnt AS established_cnt,
+       count() AS total_attempts
+FROM telecom_dev.cdr_clean_batch_stage
+GROUP BY cell_id,window_start,region_id;
 ```
 
-مرجع رسمی SQL: [CREATE TABLE / column definitions](https://clickhouse.com/docs/sql-reference/statements/create/table)، [EXCHANGE](https://clickhouse.com/docs/sql-reference/statements/exchange)، [ReplacingMergeTree](https://clickhouse.com/docs/engines/table-engines/mergetree-family/replacingmergetree). اصلاحات فوق پیشنهاد مهندسی ما هستند، نه الزامات اضافه PDF. 
+KPI stage پس از کنترل exact key، scope، region، مجموع‌ها و fixture با `EXCHANGE TABLES` به Batch منتشر می‌شود؛ نرخ‌ها MATERIALIZED جدول KPI هستند. قبل از EXCHANGE، DB owner نوع/نام ستون‌ها و Atomic database را کنترل می‌کند. هیچ writer Spark اجازه درج در KPI stage ندارد. خروجی Batch کامل است و هیچ فیلتر Watermark یا published marker ندارد. برای اعتبارسنجی مستقل از کوئری تولید، از اعداد مرجع داده، fixture و چند مثال دستی per-key استفاده کنید؛ صرف برابری Stream و Batch دلیل کافی برای درست بودن فرمول مشترک نیست.
 
-### ۵.۶. فرهنگ داده کامل KPI و مثال از خام تا مقصد — نسخه ۱.۳
+### ۴.۵. پروتکل ساده Published Batch Metadata
 
-تمام هشت ستون زیر **الزامی، غیر NULL، مسئول تولید Spark** هستند. نوع Spark باید همان نوع جدول قرارداد باشد؛ در JDBC `window_start` از نوع timestamp است، نه JSON String؛ همه counts با `long`/`BIGINT` cast شوند. `LowCardinality(String)` در ClickHouse جزئیات ذخیره‌سازی است و Spark مقدار String می‌فرستد. ترتیب ستون‌ها در `.select(*COLS)` ثابت است. هیچ‌کدام از counts با درصد یا تعداد delta جایگزین نشوند. Spark باید قبل از ارسال null و منفی و نبود فیلد را بررسی کند؛ ClickHouse ممکن است برای ستون حذف‌شده مقدار پیش‌فرض نوع بسازد، پس CHECK به‌تنهایی جای validation نیست.
+مثال: batch 8 کامل نوشته شده و marker 8 دارد؛ از batch 9 فقط ۳۰ رخداد از ۵۰ رخداد به مقصد رسیده و marker ندارد. View تا batch 8 می‌خواند. بعد از retry موفق batch 9، marker 9 درج و تمام ۵۰ رخداد منطقی قابل خواندن می‌شوند. این رفتار به ثبات payload و عدم اجرای موازی Runها وابسته است.
+
+`stream_progress` جایگزین `live_alert_control` است؛ یک جدول کوچک append-only برای علامت‌گذاری batchهای موفق در ClickHouse، نه Commit داخلی Spark. `pipeline_metrics` همچنان خلاصه پایان Run است. `v_alert_run_state` نام View سابق را برای مصرف‌کنندگان حفظ می‌کند ولی اکنون فقط Run جاری و آخرین batch منتشرشده را نشان می‌دهد.
+
+| فیلد | نوع | معنی |
+|---|---|---|
+| run_id | String | اجرای منطقی فعال، ثابت در restart |
+| published_batch_id | UInt64 | batch_id که همه writeهای synchronous آن موفق شده‌اند |
+| published_at | DateTime64(3,'UTC') | زمان ثبت marker در DB؛ پیش‌فرض DB |
+
+در هر DB فقط یک Run Live و یک writer سریالی داریم. DB owner قبل از **Run تازه**، با توقف writer و mute هشدار، evidence قبلی را ثبت و `stream_progress` را خالی می‌کند؛ run_id/checkpoint تازه و داده immutable. برای restart همان Run، جدول و checkpoint را به هیچ وجه reset نکنید. Replay مستقل و ایزوله است. تا اولین marker، View هیچ داده‌ای منتشر نمی‌کند. Writer اجازه TRUNCATE/DELETE ندارد. هیچ marker برای Run دیگر در جدول جاری مجاز نیست. رکوردهای رخداد Runهای قبلی با run_id جدا باقی می‌مانند؛ برای بررسی Run قبلی از evidence و query پارامتری روی Run و آخرین marker ثبت‌شده استفاده شود.
+
+در `foreachBatch`: (۱) خروجی پنجره بسته‌شده با ۱۱ ستون و run_id/batch_id ثابت را به شکل synchronous append کنید؛ write باید تمام DataFrame را مصرف کند. (۲) فقط بعد از برگشت موفق تمام writeها، همان writer یک marker را در `stream_progress` درج کند؛ batch خالی نیز marker دارد. (۳) callback موفق برگردد؛ Exception در هر مرحله propagate شود. هیچ publisher مستقل، manifest/hash مخصوص batch، read-back کامل هر INSERT یا خواندن فایل commit Spark در callback لازم نیست. تنظیم `async_insert=0` برای writer؛ در صورت استفاده از async فقط با wait و تأیید نهایی معتبر. `published_batch_id` به معنی write/publish موفق است، نه commit Spark.
+
+Retry: شکست وسط write → marker جدید نداریم و batch نیمه‌کاره دیده نمی‌شود؛ شکست بعد از write قبل از marker → همان batch دوباره نوشته می‌شود؛ شکست بعد از marker قبل از commit داخلی Spark → ممکن است همان batch دوباره نوشته و marker تکراری شود. `ReplacingMergeTree + FINAL` رخدادهای یکسان را dedup می‌کند و `max(published_batch_id)` marker تکراری را بی‌اثر می‌کند. `max` فقط با یک query ترتیبی، عدم skip batch ناموفق، checkpoint پایدار و همان payload/batch_id در retry معتبر است. کلید `(run_id,event_id)` و immutable بودن batch_id ضروری است؛ اگر یک event_id در batch دیگری ظاهر شود، ممکن است نسخه قبلی زیر FINAL پنهان شود؛ این نقض قرارداد است، Run را ایزوله و در تست dev/late/restart بررسی کنید. read-back کامل هر write لازم نیست. هیچ تضمین exactly-once یا تراکنش مشترک Spark/CH ادعا نمی‌شود.
+
+خواندن Live: فقط `run_id` فعال و `batch_id <= published_batch_id` با FINAL. چون خروجی Spark در Append فقط پنجره بسته‌شده است، marker برای gate کردن write کافی است؛ `max(window_start)` از KPI منتشرشده فقط anchor نمایش/هشدار است، نه Watermark و نه اثبات پوشش همه پنجره‌ها. برای Reconciliation در پایان drain موفق، target/processed offsets، آخرین marker، Watermark **اعمال‌شده** و progress موفق Spark را freeze کنید. cutoff زمانی exclusive را از شواهد بسته‌شدن و emit/انتشار موفق تعیین کنید؛ اگر همه batchهای مربوط به Watermark اعمال‌شده کامل منتشر شده‌اند، cutoff مرز دقیقه پایین Watermark است. اگر انتشار عقب افتاده، فقط مرز تأییدشده را استفاده کنید؛ اگر معلوم نیست، UNKNOWN و عدم PASS پوشش. بیشترین window_start به‌تنهایی cutoff قطعی نیست. طبقه‌بندی قبلی pending watermark / pending publication / missing closed / mismatch حفظ می‌شود. کنترل صحت کامل هنگام تست پذیرش و پایان Run انجام می‌شود، نه بعد از هر INSERT.
+
+## ۵. فرهنگ داده KPI و متریک‌ها
+
+قرارداد هشت ستون خروجی منطقی `v_kpi_stream` و جدول KPI Batch محاسبه‌شده در ClickHouse است؛ هیچ Spark writer آن را نمی‌فرستد. جزئیات دقیق فرهنگ KPI در قرارداد 02 حفظ شده است. شمارنده‌ها در هر دو مسیر با countIf در ClickHouse از ورودی‌های مستقل محاسبه می‌شوند؛ نرخ‌ها درصد و NULL-safe. `updated_at` قبلی Stream به KPI منطقی تعلق ندارد؛ برای سلامت از Progress Log و published_at (زمان انتشار، نه heartbeat مستقل) و برای trace از inserted_at رخداد استفاده شود.
+
+### ۵.۱. فرهنگ داده کامل KPI و مثال از خام تا مقصد — نسخه ۱.۷
+
+تمام هشت ستون KPI در هر دو مسیر **الزامی و غیر NULL** و حاصل محاسبات ClickHouse هستند. نوع‌ها به جدول KPI اشاره دارند نه payload Spark. هیچ شمارنده‌ای با درصد یا delta جایگزین نشود. Spark schema رخداد را پیش از write و DB owner schema و invariants KPI را پس از Aggregation کنترل می‌کند.
 
 ### منشأ داده: Data Lineage ورودی (قبل از ساخت KPI)
 
-هر سطر خام یک **تلاش تماس** است، نه یک مشترک و نه یک دقیقه. شمارش بر مبنای رخداد معتبر یکتای `event_id` است. در این جدول هیچ `subscriber_id` یا `event_id` ذخیره نمی‌شود؛ قابلیت trace با آرشیو و evidence حفظ می‌شود. 
+هر سطر خام یک **تلاش تماس** است، نه یک مشترک و نه یک دقیقه. شمارش بر مبنای رخداد معتبر یکتای `event_id` است. در خروجی KPI هیچ `subscriber_id` یا `event_id` ذخیره نمی‌شود؛ قابلیت trace با آرشیو و evidence حفظ می‌شود. 
 
 | فیلد ورودی | نوع Spark / منبع | معنی و اثر در مقصد | کنترل لازم |
 |---|---|---|---|
-| `event_id` | String / CDR | شناسه یکتای تلاش تماس در snapshot؛ تعیین dedup؛ ستون KPI نیست | غیرخالی؛ payload یکسان تکراری فقط یک بار؛ conflict گزارش و توقف انتشار تا رفع |
+| `event_id` | String / CDR | شناسه یکتای تلاش تماس در snapshot؛ تعیین dedup؛ ستون KPI نیست | غیرخالی؛ payload یکسان تکراری فقط یک بار |
 | `subscriber_id` | String / CDR | شناسه مشترک؛ برای trace و validation، نه `COUNT(DISTINCT subscriber_id)` | غیرخالی؛ یک مشترک می‌تواند چند تماس داشته باشد |
 | `cell_id` | String / CDR | شناسه سلول؛ مستقیم به کلید خروجی | exact match با inventory همان snapshot؛ UNKNOWN مردود |
 | `start_ts` | Timestamp / CDR | زمان شروع تماس؛ برای validation، نه group by | parse ISO UTC، `start_ts <= end_ts`؛ شروع قبل از روز مجاز است |
@@ -407,7 +405,7 @@ Schema اصلی و inventory را از فایل‌های همان dataset بگی
 
 #### 1. `cell_id` — شناسه سلول شبکه
 
-- نوع: Spark `StringType` → ClickHouse `String`؛ غیر NULL؛ تولیدکننده Spark.
+- نوع: ClickHouse `String`؛ غیر NULL؛ تولیدکننده KPI: ClickHouse در هر دو مسیر.
 - منشأ و روش: از `CDR.cell_id` بعد از validation؛ هیچ تولید شناسه یا join با subscriber لازم نیست.
 - مثال: `CELL0001`؛ دو تماس در یک سلول در یک دقیقه، یک کلید می‌سازند.
 - کنترل صحت: غیرخالی، عضو inventory ثابت؛ با دقیقه کلید منطقی است.
@@ -415,7 +413,7 @@ Schema اصلی و inventory را از فایل‌های همان dataset بگی
 
 #### 2. `window_start` — آغاز دقیقه پایان تماس
 
-- نوع: Spark `TimestampType` → ClickHouse `DateTime('UTC')`؛ غیر NULL؛ تولیدکننده Spark.
+- نوع: ClickHouse `DateTime('UTC')`؛ غیر NULL؛ تولیدکننده KPI: ClickHouse در هر دو مسیر.
 - منشأ و روش: floor timestamp فیلد `end_ts` تا دقیقه؛ در Streaming `window(end_ts, "1 minute").start` و Batch `date_trunc('minute', end_ts)`.
 - مثال: `2026-01-01T00:02:59Z → 00:02:00Z`؛ `00:03:00Z → 00:03:00Z`؛ تماس شروع 00:01 و پایان 00:02 در دقیقه 00:02 است.
 - کنترل صحت: UTC، بدون ثانیه/اعشار غیرصفر، در scope؛ بازه `[window_start, window_start+60s)`.
@@ -423,7 +421,7 @@ Schema اصلی و inventory را از فایل‌های همان dataset بگی
 
 #### 3. `region_id` — منطقه مخابراتی سلول
 
-- نوع: Spark `StringType` → ClickHouse `LowCardinality(String)`؛ غیر NULL؛ تولیدکننده Spark.
+- نوع: ClickHouse `LowCardinality(String)`؛ غیر NULL؛ تولیدکننده KPI: ClickHouse در هر دو مسیر.
 - منشأ و روش: Left lookup `CDR.cell_id = inventory.cell_id` بعد از schema validation؛ unmatched را جدا رد کن.
 - مثال: `CELL0001 → R1` طبق inventory واقعی.
 - کنترل صحت: یک مقدار غیرخالی ثابت برای سلول؛ نه از فرمول شماره سلول یا ورودی Kafka به‌تنهایی.
@@ -431,31 +429,31 @@ Schema اصلی و inventory را از فایل‌های همان dataset بگی
 
 #### 4. `completed_cnt` — تعداد تماس‌هایی که با وضعیت موفق تمام شده‌اند
 
-- نوع: Spark `LongType` → ClickHouse `UInt64`؛ غیر NULL؛ تولیدکننده Spark.
-- منشأ و روش: `SUM(CASE WHEN outcome='COMPLETED' THEN 1 ELSE 0 END)` روی رکوردهای معتبر یکتا در کلید.
+- نوع: ClickHouse `UInt64`؛ غیر NULL؛ تولیدکننده KPI: ClickHouse در هر دو مسیر.
+- منشأ و روش: `countIf(outcome='COMPLETED')` روی رکوردهای معتبر یکتا در کلید.
 - مثال: اگر سه event_id مجزا COMPLETED و یک retry تکراری داشته باشیم، مقدار ۳ است نه ۴.
 - کنترل صحت: عدد صحیح غیرمنفی؛ FAILED و DROPPED را نشمار؛ صفر واقعی مجاز.
 - مصرف: حجم تماس موفق و بخشی از مخرج Drop Rate.
 
 #### 5. `dropped_cnt` — تعداد تماس‌های برقرارشده که قطع شده‌اند
 
-- نوع: Spark `LongType` → ClickHouse `UInt64`؛ غیر NULL؛ تولیدکننده Spark.
-- منشأ و روش: `SUM(CASE WHEN outcome='DROPPED' THEN 1 ELSE 0 END)` روی همان گروه.
+- نوع: ClickHouse `UInt64`؛ غیر NULL؛ تولیدکننده KPI: ClickHouse در هر دو مسیر.
+- منشأ و روش: `countIf(outcome='DROPPED')` روی همان گروه.
 - مثال: دو رخداد معتبر یکتای DROPPED → ۲.
 - کنترل صحت: غیرمنفی؛ `dropped_cnt <= established_cnt`؛ FAILED را نشمار.
 - مصرف: صورت Drop Rate و هشدار افت کیفیت.
 
 #### 6. `failed_cnt` — تعداد تلاش‌هایی که برقرار نشده‌اند
 
-- نوع: Spark `LongType` → ClickHouse `UInt64`؛ غیر NULL؛ تولیدکننده Spark.
-- منشأ و روش: `SUM(CASE WHEN outcome='FAILED' THEN 1 ELSE 0 END)` روی همان گروه.
+- نوع: ClickHouse `UInt64`؛ غیر NULL؛ تولیدکننده KPI: ClickHouse در هر دو مسیر.
+- منشأ و روش: `countIf(outcome='FAILED')` روی همان گروه.
 - مثال: یک FAILED با start=end یک تلاش است.
 - کنترل صحت: غیرمنفی؛ `failed_cnt <= total_attempts`؛ جزو established نیست.
 - مصرف: صورت Fail Rate و تشخیص مشکل برقراری تماس.
 
 #### 7. `established_cnt` — کل تماس‌های برقرارشده، شامل موفق و قطع‌شده
 
-- نوع: Spark `LongType` → ClickHouse `UInt64`؛ غیر NULL؛ تولیدکننده Spark.
+- نوع: ClickHouse `UInt64`؛ غیر NULL؛ تولیدکننده KPI: ClickHouse در هر دو مسیر.
 - منشأ و روش: `completed_cnt + dropped_cnt`؛ مستقیماً از همان دو aggregate بساز.
 - مثال: C=23,D=1,F=1 → established=24.
 - کنترل صحت: `established_cnt = C+D`؛ می‌تواند صفر باشد اگر همه FAILED؛ `<= total_attempts`.
@@ -463,24 +461,23 @@ Schema اصلی و inventory را از فایل‌های همان dataset بگی
 
 #### 8. `total_attempts` — کل تلاش‌های معتبر یکتا در سلول و دقیقه
 
-- نوع: Spark `LongType` → ClickHouse `UInt64`؛ غیر NULL؛ تولیدکننده Spark.
+- نوع: ClickHouse `UInt64`؛ غیر NULL؛ تولیدکننده KPI: ClickHouse در هر دو مسیر.
 - منشأ و روش: `completed_cnt + dropped_cnt + failed_cnt`؛ برابر count سطرهای valid unique همان گروه.
 - مثال: C=23,D=1,F=1 → total=25.
 - کنترل صحت: بزرگ‌تر از صفر برای سطر منتشرشده؛ دقیقاً C+D+F؛ در محدوده signed Long Spark؛ دقیقه خالی اصلاً سطر ندارد.
 - مصرف: مخرج Fail Rate، حجم ترافیک و کنترل جمع رکوردها.
 
-#### ستون‌هایی که Spark نباید ارسال کند
+### ستون‌هایی که Spark نباید ارسال کند
 
 | ستون | جدول / نوع ClickHouse | تعریف، فرمول، مثال، مسئول |
 |---|---|---|
-| `drop_rate` | هر سه KPI / Nullable(Float64) MATERIALIZED | `100.0*dropped_cnt/nullIf(established_cnt,0)`؛ مثال C23/D1 → 4.1666667؛ واحد **درصد ۰ تا ۱۰۰** نه نسبت ۰ تا ۱؛ وقتی همه FAILED مخرج صفر و NULL است. ClickHouse محاسبه می‌کند. |
-| `fail_rate` | هر سه KPI / Nullable(Float64) MATERIALIZED | `100.0*failed_cnt/nullIf(total_attempts,0)`؛ مثال F1/25 → 4.0؛ با سطر معتبر total>0 پس non-null، نوع nullable برای دفاع از مخرج صفر. ClickHouse محاسبه می‌کند. |
-| `threshold_breach_flag` | Stream, Batch, Batch stage, Final / UInt8 MATERIALIZED | 1 فقط اگر `established_cnt>=15 AND toUInt128(dropped_cnt)*5>toUInt128(established_cnt)`؛ شرط یک دقیقه، نه دو دقیقه متوالی. DB محاسبه می‌کند؛ Spark ارسال نکند. |
-| `updated_at` | stream و final / DateTime64(3,'UTC') DEFAULT now64(3) | زمان درج سمت DB با دقت میلی‌ثانیه؛ نه end_ts، watermark یا زمان پردازش Spark. نسخه replacement است، نه نسخه منطقی قطعی؛ در retry ممکن است عوض شود. |
-| `computed_at` | batch و batch_stage / DateTime64(3,'UTC') DEFAULT now64(3) | زمان ثبت سطر در DB؛ نه زمان پایان Spark SQL یا انتشار snapshot. DB تنظیم می‌کند. |
-| `source` | final / LowCardinality(String) | مالک DB صریحاً `streaming` وقتی کلید/region/همه شمارنده‌ها دقیقاً با Batch match هستند، وگرنه `reconciled`؛ در ۱.۳ DEFAULT حذف شده تا منشأ اشتباه پنهان نشود. Spark ارسال نمی‌کند. |
+| `drop_rate` | Batch/Stage/Final / Nullable(Float64) MATERIALIZED | `100.0*dropped_cnt/nullIf(established_cnt,0)`؛ مثال C23/D1 → 4.1666667؛ واحد **درصد ۰ تا ۱۰۰** نه نسبت ۰ تا ۱؛ وقتی همه FAILED مخرج صفر و NULL است. ClickHouse محاسبه می‌کند. |
+| `fail_rate` | Batch/Stage/Final / Nullable(Float64) MATERIALIZED | `100.0*failed_cnt/nullIf(total_attempts,0)`؛ مثال F1/25 → 4.0؛ با سطر معتبر total>0 پس non-null، نوع nullable برای دفاع از مخرج صفر. ClickHouse محاسبه می‌کند. |
+| `updated_at` | final / DateTime64(3,'UTC') DEFAULT now64(3) | زمان درج سمت DB با دقت میلی‌ثانیه؛ نه end_ts، watermark یا زمان پردازش Spark. فقط timestamp درج snapshot است؛ کاربرد version replacement ندارد. |
+| `computed_at` | batch و batch_stage / DateTime64(3,'UTC') DEFAULT now64(3) | زمان ثبت سطر در DB؛ نه زمان پایان job Spark یا انتشار snapshot. DB تنظیم می‌کند. |
+| `source` | final / LowCardinality(String) | مالک DB صریحاً `streaming` وقتی کلید/region/همه شمارنده‌ها دقیقاً با Batch match هستند، وگرنه `reconciled`؛ در طراحی پایه DEFAULT حذف شده تا منشأ اشتباه پنهان نشود. Spark ارسال نمی‌کند. |
 
-نرخ‌ها در نسخه ۱.۳ `MATERIALIZED` هستند، نه `DEFAULT` قابل override. از insert با لیست ستون صریح استفاده کن، `insert_allow_materialized_columns` را فعال نکن. خواندن مستقیم با `SELECT *` ممکن است ستون‌های MATERIALIZED را ندهد؛ برای Stream/Final از viewها و برای Batch از نام ستون صریح استفاده کن. نرخ منطقه/کل شبکه = نسبت مجموع صورت به مجموع مخرج، نه `AVG(drop_rate)` یا `AVG(fail_rate)`؛ NULL به‌عنوان zero fill نمایش داده نشود. نمونه فقط FAILED با C0,D0,F10: established=0,total=10,drop=NULL,fail=100. نمونه بدون رکورد: هیچ سطر KPI تولید نمی‌شود (no data ≠ zero).
+نرخ‌ها در جداول فیزیکی `MATERIALIZED` هستند، نه `DEFAULT` قابل override. از insert با لیست ستون صریح استفاده کن، `insert_allow_materialized_columns` را فعال نکن. خواندن مستقیم با `SELECT *` ممکن است ستون‌های MATERIALIZED را ندهد؛ برای Stream/Final از Viewها و برای Batch از نام ستون صریح استفاده کن. نرخ منطقه/کل شبکه = نسبت مجموع صورت به مجموع مخرج، نه `AVG(drop_rate)` یا `AVG(fail_rate)`؛ NULL به‌عنوان zero fill نمایش داده نشود. نمونه فقط FAILED با C0,D0,F10: established=0,total=10,drop=NULL,fail=100. نمونه بدون رکورد: هیچ سطر KPI تولید نمی‌شود (no data ≠ zero).
 
 ### مثال آموزشی کامل (ساختگی، جدا از دیتاست‌های اصلی)
 
@@ -495,20 +492,20 @@ Schema اصلی و inventory را از فایل‌های همان dataset بگی
 | X4 | CELL0001 | 00:03:00 | FAILED | valid unique؛ دقیقه بعد |
 | X5 | UNKNOWN | 00:02:11 | COMPLETED | rejected؛ quarantine |
 
-کیفیت: `input=6, valid=4, duplicate=1, rejected=1`؛ هر ورودی دقیقاً یک طبقه. برای Streaming مثال فرض می‌کند همه رکوردهای valid به موقع و قبل از eviction دیده شده‌اند و پنجره‌ها بسته شده‌اند. Batch هر دو دقیقه را مستقل از watermark می‌شمارد. خروجی دو سطر، نه چهار، نه شش:
+کیفیت: `input=6, valid=4, duplicate=1, rejected=1`؛ هر ورودی دقیقاً یک طبقه. برای Streaming مثال فرض می‌کند همه رکوردهای valid به موقع و قبل از eviction دیده شده‌اند و پنجره‌ها بسته شده‌اند. Batch هر دو دقیقه را مستقل از watermark می‌شمارد. خروجی منطقی KPI دو سطر است؛ در Stream چهار رخداد accepted در مقصد ذخیره و با View تجمیع می‌شوند. در Batch نیز چهار رخداد به stage رخداد ارسال می‌شوند و ClickHouse دو سطر KPI زیر را در stage KPI می‌سازد:
 
 | cell_id | window_start UTC | region_id | completed_cnt | dropped_cnt | failed_cnt | established_cnt | total_attempts |
 |---|---|---|---:|---:|---:|---:|---:|
 | CELL0001 | 2026-01-01 00:02:00 | R1 | 1 | 1 | 1 | 2 | 3 |
 | CELL0001 | 2026-01-01 00:03:00 | R1 | 0 | 0 | 1 | 0 | 1 |
 
-پس از درج، DB سطر اول `drop_rate=50`, `fail_rate≈33.333333` و سطر دوم `drop_rate=NULL`, `fail_rate=100` می‌سازد. جمع attempts=4. با وجود ۵۰٪ drop در دقیقه اول، هیچ alert نداریم: established=2<15 و دو دقیقه متوالی qualifying نداریم. این مثال آموزشی جای اعداد مرجع اصلی نیست. نمونه واقعی dev CELL0001 دقیقه 00:02 همان `23,1,1,24,25` است.
+پس از محاسبه View یا Aggregation و درج KPI Batch، DB سطر اول `drop_rate=50`, `fail_rate≈33.333333` و سطر دوم `drop_rate=NULL`, `fail_rate=100` می‌سازد. جمع attempts=4. با وجود ۵۰٪ drop در دقیقه اول، هیچ alert نداریم: established=2<15 و دو دقیقه متوالی qualifying نداریم. این مثال آموزشی جای اعداد مرجع اصلی نیست. نمونه واقعی dev CELL0001 دقیقه 00:02 همان `23,1,1,24,25` است.
 
-### کنترل خروجی Spark قبل از هر write
+### ۵.۲. کنترل snapshot KPI (Batch و خروجی منطقی Stream)
 
-برای هر سطر schema، ۸ ستون و نوع، non-null، nonempty IDs، دقیقه UTC aligned، counts نامنفی، `C+D=established`، `C+D+F=attempts`، `attempts>0` و lookup inventory را بررسی کن. برای هر snapshot خروجی کلید تکراری ممنوع؛ برای Streaming duplicate فیزیکی ناشی از retry همان snapshot جدا از duplicate داخل aggregation است. اگر مقدار نادرست دیدی fail کن، با cast خاموش، `fillna(0)` یا ساخت region فرضی آن را پنهان نکن. 
+برای هر سطر schema، ۸ ستون و نوع، non-null، nonempty IDs، دقیقه UTC aligned، counts نامنفی، `C+D=established`، `C+D+F=attempts`، `attempts>0` و lookup inventory را بررسی کن. برای هر snapshot KPI خروجی کلید تکراری ممنوع؛ در Streaming قرارداد رخداد و نشانگر انتشار قرارداد 01 قبل از JDBC اجرا می‌شود. KPI پس از Aggregation در ClickHouse کنترل می‌شود. اگر مقدار نادرست دیدی fail کن، با cast خاموش، `fillna(0)` یا ساخت region فرضی آن را پنهان نکن. 
 
-نمونه validator روی DataFrame **غیر Streaming** (داخل foreachBatch یا خروجی نهایی Batch؛ قبل از JDBC، برای dev؛ cache/unpersist در کد واقعی تا actionهای متعدد نتیجه ثابت داشته باشند):
+نمونه validator اختیاری روی DataFrame KPI خوانده‌شده از ClickHouse (پس از cast کنترل‌شده) برای آزمون هر دو مسیر است؛ نه قبل از ارسال رخداد و نه داخل foreachBatch. کنترل اصلی در DB با SQL قرارداد 02 انجام می‌شود:
 
 ```python
 from pyspark.sql import functions as F, types as T
@@ -536,31 +533,48 @@ def validate_kpi_snapshot(df):
     return df
 ```
 
-این تابع صرفاً کنترل محلی grain و schema است؛ عضویت و region را با inventory و scope را با run metadata جدا کنترل کن. در Streaming stateful، هر micro-batch را به‌طور کامل consume کن؛ validator با cache و writer در همان foreachBatch اجرا شود و روی DataFrame streaming مستقیم `count()` نزن. validator و JDBC این نسخه هنوز در محیط Spark اجرا نشده‌اند.
+این تابع صرفاً کنترل محلی grain و schema است؛ عضویت و region را با inventory و scope را با run metadata جدا کنترل کن. برای Streaming از validator رخداد قرارداد 01 استفاده شود؛ هر micro-batch stateful به‌طور کامل consume شود. این تابع KPI نباید روی payload رخداد فراخوانی شود. validator و JDBC این نسخه هنوز در محیط Spark اجرا نشده‌اند.
 
-### ۵.۷. فرهنگ داده و اندازه‌گیری `pipeline_metrics` — نسخه ۱.۳
 
-این جدول KPI تماس نیست؛ یک **خلاصه پایانی برای هر اجرای منطقی** است. raw progress هر micro-batch در JSONL/Prometheus می‌ماند. یک summary را در هر دو query Quarantine و KPI یا هر بار task retry ننویس. `run_id` باید در scope DB و `pipeline_type` یکتا باشد (در DB unique constraint نداریم؛ DB owner پیش از retry درج وضعیت را کنترل می‌کند). Restart همان run و checkpoint ادامه است؛ Replay یا اجرای کامل مجدد run_id جدید دارد. نوع fixture با DB مشخص می‌شود؛ `pipeline_type` همچنان `streaming` یا `batch` است. نوع `reconciliation` مخصوص DB owner. نوع‌های مجاز در ۱.۳ با CHECK محدود شده‌اند.
+### فرهنگ داده inventory و Viewهای اختلاف
+
+**dim_cells**: یک سطر منطقی در هر cell_id؛ بارگذاری inventory پیش از Spark؛ MergeTree؛ lookup معمولی بدون FINAL پس از کنترل یکتایی بارگذاری. اطلاعات cell ثابت و hash inventory ثبت شود. 
+
+| ستون | ClickHouse | منشأ و تعریف | مثال / کنترل |
+|---|---|---|---|
+| `cell_id` | String | inventory CSV، کلید سلول | CELL0001؛ nonempty و unique در snapshot |
+| `region_id` | LowCardinality(String) | inventory CSV، منطقه سلول | R1؛ nonempty، یک منطقه برای cell |
+| `technology` | LowCardinality(String) | inventory CSV، فناوری | 4G/5G؛ مقادیر baseline؛ نه KPI outcome |
+| `capacity_mbps` | UInt32 | inventory CSV، ظرفیت اسمی به Mbps | 200؛ ظرفیت نه نرخ مصرف لحظه‌ای؛ unsigned و schema درست |
+| `active` | Bool | inventory CSV، پرچم فعال بودن | true؛ در baseline همه true؛ فیلتر تماس نیست |
+| `updated_at` | DateTime64(3,'UTC') | DB default زمان درج inventory | timestamp UTC؛ Spark ارسال نمی‌کند |
+
+
+`v_kpi_stream` شامل هشت ستون منطقی و دو نرخ است؛ timestamp درج ندارد. `v_kpi_final` علاوه بر آن `source` و `updated_at` را دارد. `v_reconciliation_diff` و `v_final_diff` هر کلید اختلاف را با تعداد ردیف هر طرف (`in_stream` یا `in_final` و `in_batch`) و شمارنده‌های طرف‌ها نشان می‌دهند. غیبت طرف با count=0 مشخص می‌شود، نه مجموع صفر. الگوی UNION ALL و `uniqExact(tuple(region_id,completed_cnt,dropped_cnt,failed_cnt,established_cnt,total_attempts))` به همراه شمارش هر طرف، اختلاف exact را پیدا می‌کند. قرارداد ستون‌های View اختلاف موجود حفظ شود. قبل از publish Batch معتبر، diff معیار پذیرش نیست.
+
+### ۵.۳. فرهنگ داده و اندازه‌گیری `pipeline_metrics` — نسخه ۱.۷ (summary بدون تغییر)
+
+این جدول KPI تماس نیست؛ یک **خلاصه پایانی برای هر اجرای منطقی** است. raw progress هر micro-batch در JSONL/Prometheus می‌ماند. یک summary را در هر دو query Quarantine و رخداد یا هر بار task retry ننویس. `run_id` باید در scope DB و `pipeline_type` یکتا باشد (در DB unique constraint نداریم؛ DB owner پیش از retry درج وضعیت را کنترل می‌کند). Restart همان run و checkpoint ادامه است؛ Replay یا اجرای کامل مجدد run_id جدید دارد. نوع fixture با DB مشخص می‌شود؛ `pipeline_type` همچنان `streaming` یا `batch` است. نوع `reconciliation` مخصوص DB owner. نوع‌های مجاز در ۱.۳ با CHECK محدود شده‌اند.
 
 | ستون | نوع Spark (هنگام درج) → ClickHouse | تعریف دقیق، نحوه به دست آوردن، مثال و مسئولیت |
 |---|---|---|
 | `run_id` | StringType → String | شناسه یکتای اجرای منطقی، از orchestration/CLI؛ مثلاً `dev-stream-001` یا `dev-batch-001`؛ در restart عادی ثابت، replay تازه جدید؛ timestamp ساده بدون کنترل یکتایی کافی نیست. DB آن را تولید نمی‌کند. |
 | `pipeline_type` | StringType → LowCardinality(String) | `streaming` برای Spark Streaming، `batch` برای Spark SQL، `reconciliation` برای مالک DB؛ حتی در telecom_fixture. |
 | `input_rows` | LongType nullable → Nullable(UInt64) | تعداد رکوردهای خام واقعاً در scope دیده‌شده، شامل malformed/duplicate/rejected، نه count پیام‌های retry یک task. Batch از raw physical lines/records با parser حفظ‌کننده malformed؛ Streaming از محدوده مصرف‌شده واقعی و evidence offset یکتا، نه جمع دو query. dev baseline 10000؛ fixture 5؛ اگر دقیق معلوم نیست NULL. |
-| `valid_rows` | LongType nullable → Nullable(UInt64) | تعداد event_id معتبر یکتا **قبل از late/watermark**؛ validation و dedup دقیق مرجع. fixture=1، dev baseline=10000. در Streaming این عدد لزوماً خروجی پنجره‌های بسته‌شده نیست. اگر state/metrics فقط تقریب می‌دهد NULL؛ audit مستقل لازم است. |
-| `duplicate_rows` | LongType nullable → Nullable(UInt64) | تعداد وقوع اضافی payload یکسان پس از اولین event_id معتبر؛ اگر ۳ نسخه یکسان، duplicate=2 و valid=1. duplicate transport یا replay خارج scope را با داده خام اشتباه نگیر. conflict دسته جدا در evidence و توقف پذیرش تا حل. |
-| `rejected_rows` | LongType nullable → Nullable(UInt64) | تعداد رخدادهای خام نامعتبر، هر رخداد یک بار، نه تعداد reason_codeها. fixture=3؛ malformed و UNKNOWN و timestamp/schema نامعتبر؛ late معتبر rejected نیست. evidence quarantine مطابق scope و شناسه رکورد شمارش شود. |
+| `valid_rows` | LongType nullable → Nullable(UInt64) | تعداد event_id معتبر یکتا **قبل از late/watermark**؛ validation و dedup دقیق مرجع. fixture=1، dev baseline=10000. در Streaming این عدد لزوماً خروجی پنجره‌های بسته‌شده نیست. اگر state/metrics فقط تقریب می‌دهد NULL و دلیل؛ audit کامل اضافی در Streaming لازم نیست. |
+| `duplicate_rows` | LongType nullable → Nullable(UInt64) | تعداد وقوع اضافی payload یکسان پس از اولین event_id معتبر؛ اگر ۳ نسخه یکسان، duplicate=2 و valid=1. duplicate transport یا replay خارج scope را با داده خام اشتباه نگیر. |
+| `rejected_rows` | LongType nullable → Nullable(UInt64) | تعداد رکوردهای خام نامعتبر، هر رکورد یک بار، نه تعداد reason_codeها. fixture=3؛ malformed و UNKNOWN و timestamp/schema نامعتبر؛ late معتبر rejected نیست. evidence quarantine مطابق scope و شناسه رکورد شمارش شود. |
 | `duration_sec` | DoubleType → Float64 | زمان سپری‌شده دیواری اجرای منطقی از start تا terminal (validation، compute، sink یا failure)، شامل توقف در restart همان run؛ اندازه‌گیری wall-clock UTC و ثبت start/end در evidence؛ برای اجرای بدون restart monotonic timer مناسب است. عدد nonnegative/finite. زمان Spark compute جداگانه اندازه‌گیری شود. |
 | `status` | StringType → LowCardinality(String) | `SUCCESS` وقتی scope هدف job و write تکمیل شده‌اند؛ `FAILED` هنگام توقف ناموفق نهایی. SUCCESS به معنی PASS آزمون کیفیت/تطبیق نیست؛ acceptance verdict جدا در evidence. Run در حال اجرا summary terminal ندارد. |
 | `kafka_lag` | LongType nullable → Nullable(UInt64) | فقط Streaming: آخرین backlog قابل مقایسه به واحد **offset** نه ثانیه؛ مجموع `max(0, LEO_p - processed_next_offset_p)` برای همه partitionهای همان scope/topic و isolation semantics. مثال LEO 1000 و endOffset 980 → 20؛ اگر هر partition یا timestamp نامعلوم است NULL؛ Batch/Reconciliation همیشه NULL. |
 | `recorded_at` | ارسال نشود → DateTime64(3,'UTC') | DB `DEFAULT now64(3)`؛ زمان ثبت summary، نه زمان پایان job. timestamp پایان در evidence. |
 
-چهار count در ۱.۳ nullable شده‌اند تا داده اندازه‌گیری‌نشده یا اجرای ناقص با صفر اشتباه نشود. مقدار صفر فقط در صورت مشاهده و اندازه‌گیری واقعی؛ NULL=unknown. هر چهار count دقیق و مربوط به scope یکسان باشند: `input_rows = valid_rows + duplicate_rows + rejected_rows`. اگر conflict باعث fail شد، طبقه‌بندی ناتمام را با NULL گزارش کن و reason را در evidence بنویس. برای job reconciliation این چهار count تنها اگر معنای یکسان raw audit دارند ثبت شوند؛ در غیر این صورت NULL. هیچ late یا watermark به هشت ستون KPI اضافه نشده؛ در evidence جدا (در نسخه آینده می‌توان جدول run/offset metadata ساخت). `valid_rows - late_rows` فقط اگر late تعداد دقیق رخداد یکتای حذف‌شده است معنی دارد؛ در Append هنوز tail منتشرنشده را هم باید در نظر بگیری.
+چهار count در طراحی پایه nullable شده‌اند تا داده اندازه‌گیری‌نشده یا اجرای ناقص با صفر اشتباه نشود. مقدار صفر فقط در صورت مشاهده و اندازه‌گیری واقعی؛ NULL=unknown. هر چهار count دقیق و مربوط به scope یکسان باشند: `input_rows = valid_rows + duplicate_rows + rejected_rows`. برای job reconciliation این چهار count تنها اگر معنای یکسان raw audit دارند ثبت شوند؛ در غیر این صورت NULL. late و watermark در evidence و کنترل انتشار جدا هستند؛ summary پایانی تغییر نکرده است. `valid_rows - late_rows` فقط اگر late تعداد دقیق رخداد یکتای حذف‌شده است معنی دارد؛ در Append هنوز tail منتشرنشده را هم باید در نظر بگیری.
 
 ### روش اندازه‌گیری مستقل کیفیت و lag
 
-- برای Batch، قبل از parse تعداد رکوردهای خام را ثبت و malformed را حفظ کن. سپس `rejected_count` از جدول invalid؛ از valid های دارای payload یکسان پس از کنترل conflict، `duplicate_count = valid_before_dedup - valid_unique`; `valid_rows = valid_unique.count()`. برای جلوگیری از چند بار خواندن raw، intermediate ثابت/cached و evidence را حفظ کن. `count` روی JSON خوانده‌شده‌ای که malformed را drop کرده، تعداد input واقعی نیست.
-- برای Streaming، Kafka `(topic,partition,offset)` شناسه هر پیام ورودی است؛ retry خواندن همان offset نباید به input اضافه شود. Quarantine query و query KPI ممکن است هر دو همان پیام را ببینند؛ مجموعشان input نیست. `numInputRows` progress را به تنهایی برای exact counts/valid/duplicate کافی ندان. شمارش واقعی از audit معتبر scope و offsets processed؛ برای valid unique قبل از late از audit کامل raw مصرف‌شده و validation/dedup ثابت استفاده کن، یا NULL + دلیل. `numRowsDroppedByWatermark` یک metric state operator است، تعداد یکتای دیررس کل لزوماً نیست. 
+- برای Batch، قبل از parse تعداد رکوردهای خام را ثبت و malformed را حفظ کن. سپس `rejected_count` از رکوردهای نامعتبر، بدون شمارش مجدد؛ از رکوردهای معتبر، `duplicate_count = valid_before_dedup - valid_unique`; `valid_rows = valid_unique.count()`. برای جلوگیری از چند بار خواندن raw، intermediate ثابت/cached و evidence را حفظ کن. `count` روی JSON خوانده‌شده‌ای که malformed را drop کرده، تعداد input واقعی نیست.
+- برای Streaming، Kafka `(topic,partition,offset)` شناسه هر پیام ورودی است؛ retry خواندن همان offset نباید به input اضافه شود. Quarantine query و query رخداد ممکن است هر دو همان پیام را ببینند؛ مجموعشان input نیست. `numInputRows` progress را به تنهایی برای exact counts/valid/duplicate کافی ندان. شمارش واقعی از audit معتبر scope و offsets processed؛ برای valid unique قبل از late از شواهد قابل اتکا یا NULL + دلیل استفاده کن؛ Batch مرجع کامل raw است. `numRowsDroppedByWatermark` یک metric state operator است، تعداد یکتای دیررس کل لزوماً نیست. 
 - Lag را با offset **exclusive next** آخرین batch موفق و end offset قابل مشاهده در یک زمان نزدیک محاسبه کن؛ اگر query چند source دارد فقط Kafka source متناظر. committed consumer-group lag برای Spark کافی نیست. offset distance لزوماً تعداد دقیق پیام قابل مصرف نیست (compaction/gap/transactions). در run محدود، lag نسبت به target offsets را هم جدا ثبت کن تا Kafka ورودی دیگر باعث اشتباه نشود.
 
 نمونه درج با لیست صریح (اعداد کیفیت fixture واقعی؛ زمان 2.4 ثانیه و lag نمونه فرضی‌اند، در اجرای واقعی اندازه‌گیری شوند):
@@ -578,7 +592,7 @@ INSERT INTO telecom_fixture.pipeline_metrics
 VALUES ('fixture-stream-failure-002','streaming',NULL,NULL,NULL,NULL,1.1,'FAILED',NULL);
 ```
 
-SUCCESS نمونه Stream صرفاً drain/sink و job کامل است؛ صفر KPI در fixture به خاطر pending watermark ممکن است. Batch باید یک KPI تولید کند. این insertها فقط روی DB آزمایشی جدا، نه دیتاست اصلی. در Spark schema ستون‌های nullable را explicit تعریف کن؛ DataFrame با همه NULL نمی‌تواند نوع را خودکار درست infer کند. `recorded_at` را ارسال نکن.
+SUCCESS نمونه Stream صرفاً drain/sink و job کامل است؛ صفر KPI در fixture به خاطر pending watermark ممکن است. ClickHouse باید از رخداد Batch یک KPI تولید کند. این insertها فقط روی DB آزمایشی جدا، نه دیتاست اصلی. در Spark schema ستون‌های nullable را explicit تعریف کن؛ DataFrame با همه NULL نمی‌تواند نوع را خودکار درست infer کند. `recorded_at` را ارسال نکن.
 
 برای ثبت run summary، پس از failure درج مبهم ابتدا DB owner وجود `(pipeline_type,run_id)` را بررسی کند؛ اگر همان payload ثبت شده دوباره insert نکند. اگر payload متفاوت یا چند سطر موجود است، reconcile دستی و evidence؛ `ReplacingMergeTree` روی metrics نداریم، MergeTree تاریخچه را نگه می‌دارد. پنل Grafana جمع retryهای فیزیکی را به عنوان تعداد اجرا نشان ندهد؛ duplicate run را جدا flag کند.
 
@@ -588,46 +602,109 @@ FROM telecom_fixture.pipeline_metrics
 GROUP BY pipeline_type,run_id HAVING copies > 1;
 ```
 
-اقلام evidence غیرستونی: `dataset`, `raw_snapshot_id`, `inventory_hash`, scope start/end UTC، زمان واقعی شروع/پایان، `run_id`, job attempt/restart IDs، `input/output` hash، validation counts و reason، Spark version/config، خروجی per-key، status و PASS/FAIL مستقل، برای Streaming target/processed offsets, watermark, progress, late/coverage؛ برای Batch مسیر staging، count/sums/unique keys و نتیجه publish. CSV/JSONL/Parquet نام‌گذاری شده با run_id حفظ شود؛ اطلاعات شخصی/رمز در log ممنوع. 
+### Run Summary و Quality Gate — MVP
 
-## ۶. قرارداد جریان، Replay و Batch
+`pipeline_metrics.status` نتیجه فنی `SUCCESS/FAILED` است؛ در یک فایل ساده `evidence/<dataset>/<run_id>/summary.json` یا log پایدار، `quality_status=PASS/FAIL/UNKNOWN` و دلیل کوتاه ثبت شود. PASS فنی به‌تنهایی مجوز انتشار Final نیست؛ گیت‌های کیفیت و stage باید پاس شوند. Fixture با reject مورد انتظار می‌تواند PASS باشد. Streaming و Batch هرکدام گیت‌های کیفیت مسیر خود را ارزیابی می‌کنند.
 
-### ۶.۱. Streaming (جزئیات در سند 01)
+حداقل evidence: dataset/run_id، raw manifest/hash و inventory hash، scope UTC، زمان شروع/پایان، شمارش input/valid/duplicate/rejected، status و quality_status، و مسیر artifact/log. Streaming: target/processed offsets، آخرین progress، watermark مؤثر، late/tail و آخرین batch منتشرشده؛ Batch: count/unique event_id و stage رخداد؛ DB: sums/unique KPI keys و نتیجه publish. گزارش اختلاف و تست‌ها جدا و ساده حفظ شوند. نه framework Audit، نه versioning وضعیت و نه جدول جدید لازم است.
 
-نام‌های پیشنهادی نسخه ۱.۱: `cdr.raw.v1.dev`, `cdr.raw.v1.standard`, `cdr.raw.v1.fixture` (در گزارش جدید فقط نام پایه `cdr.raw.v1` آمده؛ suffix برای جداسازی داده است و باید توافق شود). key=cell_id؛ Kafka ترتیب offset در هر partition را نگه می‌دارد نه event-time. نرخ Producer و محدوده offset و hash raw snapshot را ثبت کنید. Spark/PySpark 3.5.6 + Java 17 + Scala 2.12 و `org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.6` کاندید تیم. `startingOffsets=earliest` فقط هنگام checkpoint جدید اثر دارد؛ `failOnDataLoss=true`، `maxOffsetsPerTrigger=50000` نقطه شروع، ۸ shuffle partition و ۱۲ Kafka partition نقطه شروع بنچمارک. Checkpoint durable مستقل برای KPI و quarantine و dataset/run؛ در محیط چند Worker مسیر مشترک و قابل دسترس لازم است، volume محلی یک ماشین لزوماً کافی نیست.
+برای شمارش دقیق و غیرهم‌پوشان `input_rows = valid_rows + duplicate_rows + rejected_rows`. اگر مقدار دقیق در Stream مشخص نیست، NULL و دلیل، نه صفر؛ audit مستقل کل raw در Streaming لازم نیست. Late معتبر جدا از rejected است. نمونه فرضی summary:
 
-مسیر اصلی پیشنهادی جدید: explicit parse/validation + lookup ثابت region → `withWatermark('end_ts','5 minutes')` → `dropDuplicatesWithinWatermark(['event_id'])` → `groupBy(cell_id, region_id, window(end_ts,'1 minute'))` → `outputMode('append')` → synchronous `foreachBatch` → ClickHouse JDBC یا connector سازگار. Quarantine از مسیر مستقل با checkpoint مستقل، ثبت topic/partition/offset و retry-safe. Spark 3.5.6 chaining چند stateful operator را در Update/Complete پشتیبانی نمی‌کند؛ Append آن محدودیت خاص را ندارد، اما اجرای query دقیق، watermark propagation، late و restart باید تست شود. correctness check را خاموش نکنید. Dedup bounded است، نه تضمین سراسری برای duplicate بعد از eviction؛ raw archive و Batch مرجع مستقل‌اند. اگر نیاز قطعی به KPI پنجره باز یا query Append ناموفق بود، گزینه جایگزین: query A dedup → append به clean Parquet durable → query B watermark+aggregation Update، checkpoint جدا و drain هر دو؛ نیاز به کنترل ترتیب file arrival و منابع اضافی. دو مسیر را همزمان به یک جدول ننویسید.
+```json
+{"dataset":"dev","run_id":"dev-batch-example","status":"SUCCESS","quality_status":"FAIL","reason":"UNEXPECTED_REJECT_COUNT","input_rows":1000,"valid_rows":950,"duplicate_rows":30,"rejected_rows":20}
+```
 
-۵ دقیقه Watermark نقطه شروع مشترک است (dev 239s و standard 119s دیررسی در فایل؛ Kafka multi-partition و trigger می‌تواند توزیع واقعی را تغییر دهد). زمان رویداد نه wall clock. Append تنها snapshot کامل پنجره بسته‌شده را می‌فرستد؛ برای 00:10–00:11، event-time باید تقریباً به 00:16 برسد و Spark watermark را در trigger مناسب اعمال کند. `foreachBatch` at-least-once است؛ synchronous write، propagate error، یک writer، retry همان snapshot و عدم replay همزمان. `FINAL` فقط نسخه منطقی کلید را برمی‌گرداند و event dedup نیست. هیچ delta نفرستید.
+این اطلاعات تکمیلی در فایل/log هستند؛ ستون‌های `pipeline_metrics` بدون تغییر می‌مانند. در مثال، تعداد ردشده بیشتر از مقدار مورد انتظار Run فرضی است.
 
-**پایان Replay و معیار صحت:** Producer پایان و offset نهایی هر partition را ثبت کند؛ drain یعنی query موفق offsetهای هدف را پردازش کرده، sink موفق و آخرین watermark مؤثر/closed cutoff ثبت شده است. `Trigger.AvailableNow` در صورت تست می‌تواند drain ورودی محدود را کمک کند ولی ساعت event-time را جلو نمی‌برد. با توقف event-time، آخرین حدود ۵–۶ دقیقه (ممکن است با trigger/watermark متفاوت باشد) در Append خارج نمی‌شود؛ sleep یا lag صفر آن را حل نمی‌کند. در baseline dev 400 و standard 20000 پنجره تعداد مرجع Batch/Final کامل‌اند، نه الزام Stream خام. برای پنجره‌هایی که end <= watermark مؤثر و فرصت emit دارند، exact key/counters/region با Batch همان raw snapshot مقایسه شود؛ missing tail خارج cutoff به عنوان `PENDING_WATERMARK` جدا، نه فقدان داده. missing closed، extra key، mismatch closed باید توضیح/رفع شود؛ برای late عمدی تنها اختلاف مورد انتظار را ثبت کنید. گزارش closed cutoff از progress+drain به دست آید و اگر نامعلوم است تست PASS اعلام نشود. پس از Reconciliation Final تمام پنجره‌ها و شمارنده‌ها را دقیقاً از Batch پوشش دهد، بدون دستکاری جدول Stream. Replay مجدد از raw در staging/DB ایزوله با checkpoint تازه، همان input order/offset policy، منابع و trigger ثابت؛ exact comparison روی scope مشترک بسته‌شده و گزارش tail، سپس publish کنترل‌شده. اگر پوشش لازم در دو replay متفاوت است آن را جدا گزارش کنید، نه صرفاً مقایسه intersection و اعلام PASS.
+### Output Hash اختیاری برای Batch
 
-Fixture: ۵ input، ۱ unique valid، ۱ duplicate، ۳ rejected. تنها یک رخداد معتبر معمولاً پنجره را در Append نمی‌بندد؛ صفر سطر Stream در این تست failure نیست اگر progress/validation تأیید و Batch/Final یک تلاش را نشان دهد. برای اثبات sink با داده test-only کافی، آزمون جدا با رخدادهای معتبر جلوبرنده و reference متناظر؛ هرگز sentinel نامعتبر، timestamp ساختگی در baseline یا پیام افزودنی بدون raw متناظر وارد main نکنید.
+برای اثبات Replay، اصل کار مقایسه دقیق هشت ستون KPI، یکتایی کلید و جمع شمارنده‌ها در snapshot یکسان است. **Output Hash اختیاری** است و نبود آن مانع publish یا پذیرش نیست. در صورت نیاز می‌توان SHA-256 یک artifact مرتب‌شده بر اساس `(cell_id,window_start)` و با UTC/serialization ثابت را ثبت کرد؛ timestamp درج، rate و source را وارد نکنید. اختلاف hash باید با exact diff بررسی شود، نه اینکه hash جایگزین diff شود. SHA-256 فایل‌های Raw و Inventory مطابق Manifest همچنان الزامی‌اند.
 
-Late test: dev ایزوله، پس از بسته‌شدن و emit پنجره 00:02 و مشاهده watermark مؤثر از 00:03، رکورد `LATE0001` CELL0001 end_ts=00:02:30، start_ts=00:02:00، DROPPED را در Kafka و raw مشتق‌شده اضافه کنید. Stream پنجره بسته‌شده C23,D1,F1، Batch C23,D2,F1، established=25,total=26,drop=8%,fail≈3.8461538%. کل dev Batch/Final attempts=10001، D=248. انتظار یک mismatch عمدی **در بخش بسته‌شده** به‌علاوه tail مورد انتظار، Final diff=0. progress و state operator metrics و actual diff لازم؛ صرف sleep تضمین drop نیست. baseline دست‌نخورده. Restart همان checkpoint با کرش controlled و replay تازه جدا، uniqueness و equality scope بسته‌شده قبل از reconcile اجباری. در نبود شواهد، خطا را Batch پوشانده و PASS اعلام نکنید.
+## ۶. سیستم هشدار نسخه ۱.۷
 
-### ۶.۲. Batch مستقل (جزئیات در سند 02)
+منطق هشدار در View معمولی و مشترک برای Grafana/API؛ قانون یک دقیقه `established_cnt>=15 AND toUInt128(dropped_cnt)*5>toUInt128(established_cnt)`، و حداقل دو دقیقه متوالی. هیچ Flag فیزیکی لازم نیست. دو مسیر Live و Final مستقل. `v_alert_history` یک سطر به ازای هر دقیقه مشمول incident با run_start/run_windows؛ API می‌تواند GROUP BY cell_id,region_id,run_start کند تا یک سطر به ازای incident داشته باشد. تاریخچه نهایی از Final محاسبه می‌شود و پس از تغییر قانون به‌صورت retroactive تغییر می‌کند؛ snapshot و نسخه قانون در evidence حفظ شود اگر audit تاریخی لازم است. Notification history با incident history یکی نیست.
 
-از raw archive یا Parquet مشتق‌شده همان snapshot بخواند، نه KPI Stream یا clean stream؛ explicit schema/validation/dedup یکسان، بدون Watermark؛ همه رخداد معتبر یکتا از جمله late محاسبه می‌شوند. در Spark SQL: `date_trunc('minute', end_ts)`, `GROUP BY cell_id, region_id, window_start`, `SUM(CASE WHEN outcome=... THEN 1 ELSE 0 END)`؛ شمارنده‌ها Long. قبل از publish خروجی محلی/PARQUET و run metadata حفظ شود. DB مسئول تضمین staging خالی و قفل (`kpi_cell_minute_batch_stage` از پیش ایجاد شده)، grant INSERT روی آن؛ Batch writer فقط append. هر retry کل run را با staging تازه آغاز کند، نه append به run ناقص. هیچ writer دیگری نباید staging را همزمان استفاده کند. نام staging ثابت با قفل اجرا یا suffix run ID کنترل‌شده. موفقیت job، تعداد، unique key، محاسبات و region check پس از نوشتن بررسی و سپس در DB Atomic `EXCHANGE TABLES` اجرا شود. خطای میانه به جدول منتشرشده آسیب نمی‌زند. در نبود staging، `TRUNCATE + append` فقط در تست اختصاصی، با مجوز DB و بدون reader در زمان اجرا؛ نه راه اصلی.
+```sql
+CREATE VIEW telecom_dev.v_alert_history AS
+WITH bad AS
+(
+ SELECT cell_id,region_id,window_start,drop_rate,established_cnt,
+        toInt64(toUnixTimestamp(window_start)) - 60 * toInt64(row_number() OVER
+            (PARTITION BY cell_id ORDER BY window_start)) AS island
+ FROM telecom_dev.v_kpi_final
+ WHERE established_cnt>=15 AND toUInt128(dropped_cnt)*5>toUInt128(established_cnt)
+), grouped AS
+(
+ SELECT cell_id,region_id,window_start,drop_rate,established_cnt,
+        min(window_start) OVER (PARTITION BY cell_id,island) AS run_start,
+        count() OVER (PARTITION BY cell_id,island) AS run_windows
+ FROM bad
+)
+SELECT cell_id,region_id,window_start,drop_rate,established_cnt,run_start,run_windows
+FROM grouped WHERE run_windows>=2;
+```
 
-## ۷. Reconciliation، Backfill و Alert
+Gap یا دقیقه سالم رشته را قطع می‌کند. Live Alert در MVP ماشین حالت یا حافظه اختصاصی تصمیم قبلی ندارد. برای هر ارزیابی یک snapshot از KPI منتشرشده بگیرید؛ anchor مشترک شبکه = بیشترین `window_start` منتشرشده (نه ساعت واقعی و نه اثبات Watermark). برای هر cell دو دقیقه دقیقاً anchor و anchor-1 minute را بررسی کنید. این anchor سراسری مانع هشدار از پنجره قدیمی یک cell بی‌داده می‌شود. دو پنجره باید یکتا و متعلق به همان Run باشند. اگر هر دو واجد شرط‌اند `network_value=1`، اگر هر دو موجود ولی شرط برقرار نیست `0`، و اگر داده ناکافی است `NULL`/`UNKNOWN`. از `dim_cells` ثابت برای لیست سلول‌ها استفاده کنید. این فقط وضعیت داده منتشرشده است؛ سلامت واقعی Pipeline از Progress و Log جدا مشخص می‌شود.
+
+نمونه SQL پیشنهادی برای View زنده (در محیط واقعی تست شود):
+
+```sql
+CREATE VIEW telecom_dev.v_active_alerts AS
+SELECT d.cell_id,d.region_id,
+       if(ifNull(a.n,0)=2 AND ifNull(a.distinct_minutes,0)=2,
+          toNullable(toFloat64(ifNull(a.bad,0)=2)),
+          CAST(NULL,'Nullable(Float64)')) AS network_value,
+       if(isNull(network_value),'UNKNOWN','KNOWN') AS data_state,
+       if(ifNull(a.n,0)=0,NULL,a.latest_minute) AS last_observed_window
+FROM telecom_dev.dim_cells AS d
+LEFT JOIN
+(
+    SELECT cell_id, count() AS n, uniqExact(window_start) AS distinct_minutes,
+           max(window_start) AS latest_minute,
+           countIf(established_cnt>=15 AND
+                   toUInt128(dropped_cnt)*5>toUInt128(established_cnt)) AS bad
+    FROM
+    (
+        SELECT *, max(window_start) OVER () AS anchor
+        FROM telecom_dev.v_kpi_stream
+    )
+    WHERE window_start=anchor OR window_start=anchor-INTERVAL 1 MINUTE
+    GROUP BY cell_id
+) AS a ON d.cell_id=a.cell_id;
+```
+
+در این طرح anchor از همان مجموعه KPI با window function محاسبه می‌شود و CTE تکراری ندارد. با این حال خواندن دو جدول marker و event یک snapshot تراکنشی چندجدولی نیست؛ در آزمون درج همزمان، تغییر marker و قطع اتصال بررسی کنید که داده ناقص برای هشدار دیده نشود. اگر آزمون شکست خورد، ابتدا marker را در یک query کوتاه بخوانید و سپس query داده را با run_id/batch cutoff ثابت اجرا کنید (یا تا حل مشکل notification زنده را در demo کنترل‌شده محدود کنید). این یک شرط پذیرش طرح است، نه ادعای اثبات‌شده. Grafana Rule فقط `cell_id,region_id,network_value` را بگیرد؛ label زمان یا run_id اضافه نشود:
+
+```sql
+SELECT cell_id,region_id,toFloat64(network_value) AS value
+FROM telecom_dev.v_active_alerts;
+```
+
+Evaluation هر ۱۰s، threshold >0.5، Pending=0، Error/No Data = Keep last state و یک Contact Point. NULL نباید به صفر تبدیل شود. MissingSeries در Grafana می‌تواند حتی با Keep last state به Resolved منجر شود؛ قبل از فعال‌سازی notification رفتار NULL/missing instance را در plugin تست کنید. اگر تضمین رفتار مطلوب ممکن نبود، پنل UNKNOWN را حفظ و notification را فقط در demo کنترل‌شده و با پوشش کامل فعال کنید؛ در توقف/پایان Run، تغییر Run، gap یا خطای Sink، Rule را mute/pause کنید تا نتیجه اشتباه به‌عنوان recovery گزارش نشود. این نسخه NOC ۲۴ ساعته نیست و تضمین عدم از دست رفتن notification یا recovery خودکار در UNKNOWN ندارد. Ruleهای مستقل stale/missing data و escalation اختیاری‌اند؛ وضعیت اجرا و freshness را از progress/log نشان دهید.
+
+Pending دو دقیقه معادل دو Event-time Window نیست. داده تاریخی Jan 1 2026 است، پس `now()-2m` بر event time اشتباه است. Replay سریع ممکن است incident را بین دو evaluation رد کند؛ demo را pace کنید و همه اختلال‌های نهایی را از `v_alert_history` (دو incident، ۸ دقیقه baseline) به‌طور مستقل بررسی کنید. برای تاریخچه هشدار جدول یا Job جدید لازم نیست.
+
+## ۷. Reconciliation، Backfill و انتشار Final
 
 مسئول پیشنهادی اجرا DB، با هماهنگی Batch (اسکریپت Bash یا Airflow از نظر PDF هر دو مجاز). برای حجم کوچک فعلی بازسازی کامل یک dataset ساده‌تر از اصلاح جزئی است. Backfill محدود در آینده باید همه پنجره‌های خارج scope را بدون تغییر نگه دارد؛ scope به دقیقه کامل aligned باشد و هشدار نزدیک مرز با همسایه‌ها recompute شود. اکنون فقط full dataset publish. ترتیب:
 
 1. قفل run و توقف writerهای متداخل؛ raw snapshot id/sha، offset پایان، stream drain، batch success را ثبت کنید. اطمینان از اینکه هر دو روی یک scope هستند.
-2. staging Batch را validate کنید: count برابر تعداد logical windows (برای baseline مقادیر مرجع)، count=uniqExact(tuple(cell_id,window_start))، SUM attempts برابر accepted raw و شمارنده‌های outcome، region درست، timestamp در scope. هیچ duplicate logical، missing key یا out-of-range. تنها count>0 کافی نیست؛ برای آزمایش dataset خالی تصمیم صریح بگیرید. publish Batch بعد از validation.
+2. ابتدا stage رخداد Batch را با count=uniqExact(event_id)=valid_rows، scope و inventory کنترل کنید؛ سپس Aggregation SQL بخش ۴.۴.۱ را اجرا و staging KPI Batch را validate کنید: count برابر تعداد logical windows (برای baseline مقادیر مرجع)، count=uniqExact(tuple(cell_id,window_start))، SUM attempts برابر accepted raw و شمارنده‌های outcome، region درست، timestamp در scope. هیچ duplicate logical، missing key یا out-of-range. تنها count>0 کافی نیست؛ برای آزمایش dataset خالی تصمیم صریح بگیرید. publish Batch بعد از validation.
 3. `SELECT * FROM db.v_reconciliation_diff` را با نام run export کنید؛ missing/extra/count mismatch را جدا گزارش دهید. query invariants بخش ۵ و exact equality denominators را نیز اجرا کنید. در baseline انتظار صفر در scope بسته‌شده است؛ tail باز را جدا گزارش کنید. در late انتظار یک اختلاف عمدی در scope بسته‌شده و tail احتمالی است. export خام diff را هم حفظ کنید.
-4. `final_new` از Batch ساخته شود و با LEFT JOIN Stream منطقی source تعیین گردد. پنجره stream-only در final نمی‌ماند. بررسی exact diff روی staging و batch قبل از publish؛ count و مجموع‌ها و key uniqueness. سپس در همان maintenance gate، بعد از انتشار و بررسی Final، اسکریپت publish_final_alerts.sh را برای ساخت alerts_new از v_alerts_final اجرا کنید (یا قبل از swap با الگوریتم یکسان از final_new بسازید).
-5. publish هر دو با EXCHANGE (Atomic DB) در critical section؛ ابتدا Final سپس Job تاریخچه هشدار در ۱.۴؛ ثبت run status. چون هر swap اتمیک فقط در سطح همان جدول است، دو جدول باهم اتمیک نیستند؛ reader در فاصله publish باید وضعیت «در حال تطبیق» یا خواندن snapshot قبلی داشته باشد. در MVP اجرای reconciliation در maintenance window قابل قبول است. جدول قبلی تا verification برای rollback نگه داشته شود.
-6. `v_final_diff` صفر و invariants صفر، alerts verify؛ `v_reconciliation_diff` لزوماً صفر نمی‌شود. اختلاف قبل و بعد در evidence جدا بماند. برای اجرای دوباره، تعداد پنجره و جمع‌ها ثابت، نه اینکه timestamp audit حتماً یکسان باشد.
+4. `final_new` از Batch ساخته شود و با LEFT JOIN Stream منطقی source تعیین گردد. پنجره stream-only در final نمی‌ماند. بررسی exact diff روی staging و batch قبل از publish؛ count و مجموع‌ها و key uniqueness. الگوریتم تاریخچه را روی final_new پیش از swap نیز با داده مرجع بررسی کنید.
+5. تنها Final را با EXCHANGE در maintenance gate منتشر کنید؛ تاریخچه View از همان Final خوانده می‌شود و swap جدا ندارد. Batch و Final دو انتشار مستقل‌اند؛ وضعیت در حال تطبیق را برای reader مشخص کنید. نسخه قبلی Final تا verification برای rollback حفظ شود.
+6. `v_final_diff` صفر و invariants صفر، اعتبارسنجی v_alert_history؛ `v_reconciliation_diff` لزوماً صفر نمی‌شود. اختلاف قبل و بعد در evidence جدا بماند. برای اجرای دوباره، تعداد پنجره و جمع‌ها ثابت، نه اینکه timestamp audit حتماً یکسان باشد.
 
-نمونه طبقه‌بندی diff با ویوی فعلی؛ مقدار پارامتر `cutoff` را از metadata run واقعی (watermark مؤثر پس از drain) بگیرید؛ این کوئری صرفاً گزارش است و جدول را تغییر نمی‌دهد. اگر cutoff نامعلوم است گزارش PASS ممنوع. موارد closed اختلاف region/counters را هم شامل می‌شوند (ویو فعلی این اختلاف را تشخیص می‌دهد). مقدار `PENDING_WATERMARK` فقط وقتی Batch دقیقاً یک سطر دارد و Stream هیچ سطری ندارد و انتهای پنجره بعد از cutoff است؛ سایر اختلاف‌ها جدا بررسی شوند.
+نمونه طبقه‌بندی diff با ویوی فعلی؛ مقدار پارامتر `cutoff` را از شواهد پوشش انتشار پس از drain و Watermark اعمال‌شده (cutoff exclusive، در صورت known) بگیرید؛ این کوئری صرفاً گزارش است و جدول را تغییر نمی‌دهد. اگر cutoff نامعلوم است گزارش PASS ممنوع. موارد closed اختلاف region/counters را هم شامل می‌شوند (ویو فعلی این اختلاف را تشخیص می‌دهد). مقدار `PENDING_WATERMARK` فقط وقتی Batch یک سطر دارد، Stream سطر ندارد و window_end بعد از watermark مؤثر است. اگر window_end در watermark بسته شده ولی بعد از frontier تأییدشده باشد `PENDING_PUBLICATION` است و بعد از drain موفق باید بررسی شود. این دو یکی نیستند. پارامتر watermark از progress و cutoff از مرز زمانی انتشار تأییدشده طبق بخش ۴.۵؛ هر دو باید مربوط به run و snapshot ثابت باشند.
 
 ```sql
-WITH {cutoff:DateTime('UTC')} AS cutoff_utc
+WITH {cutoff:DateTime('UTC')} AS cutoff_utc,
+     {watermark:DateTime('UTC')} AS effective_wm
 SELECT multiIf(
-    in_stream = 0 AND in_batch = 1 AND window_start + INTERVAL 1 MINUTE > cutoff_utc,
+    in_stream = 0 AND in_batch = 1 AND window_start + INTERVAL 1 MINUTE > effective_wm,
     'PENDING_WATERMARK',
+    in_stream = 0 AND in_batch = 1 AND window_start + INTERVAL 1 MINUTE > cutoff_utc,
+    'PENDING_PUBLICATION',
     in_batch = 0, 'EXTRA_STREAM',
     in_stream = 0 AND in_batch = 1, 'MISSING_CLOSED',
     in_batch != 1 OR in_stream != 1, 'INVALID_KEY_COUNT',
@@ -637,7 +714,7 @@ FROM telecom_dev.v_reconciliation_diff
 GROUP BY diff_class ORDER BY diff_class;
 ```
 
-نمونه invocation با `clickhouse-client --param_cutoff='2026-01-01 00:14:59' --query ...` صرفاً مثال پارامتر است؛ از timestamp واقعی run استفاده کنید. در تست late، `VALUE_MISMATCH` مورد انتظار برای LATE0001 جدا مستند شود. علاوه بر diff، پوشش همه کلیدهای Batch را در محدوده بسته‌شده چک کنید و وجود هر سطر Stream خارج cutoff را نیز با progress بررسی کنید. SQL در محیط CH هنوز اجرا نشده است.
+نمونه invocation با `clickhouse-client --param_cutoff='2026-01-01 00:15:00' --param_watermark='2026-01-01 00:15:23' --query ...` صرفاً مثال پارامتر است؛ از timestamp واقعی run استفاده کنید. در تست late، `VALUE_MISMATCH` مورد انتظار برای LATE0001 جدا مستند شود. علاوه بر diff، پوشش همه کلیدهای Batch را در محدوده بسته‌شده چک کنید و وجود هر سطر Stream خارج cutoff را نیز با progress بررسی کنید. SQL در محیط CH هنوز اجرا نشده است.
 
 نمونه SQL برای dev، اسکلت اصلاح‌شده (فرض: staging از run قبلی وجود ندارد و Batch از قبل تأیید/منتشر شده، نام ثابت تنها با قفل. اجرای کامل در محیط تست لازم است):
 
@@ -659,17 +736,12 @@ SETTINGS join_use_nulls=1;
 -- پس از verify دقیق final_new و ثبت evidence:
 EXCHANGE TABLES telecom_dev.final_new AND telecom_dev.kpi_cell_minute_final;
 SELECT count() FROM telecom_dev.v_final_diff;
--- در همان maintenance gate از Bash task زیر استفاده کن، نه swap دستی بدون validate.
+-- سپس تاریخچه از View خوانده می‌شود؛ هیچ job انتشار alert جدا نیست.
+SELECT count(),uniqExact(tuple(cell_id,run_start)) FROM telecom_dev.v_alert_history;
 ```
 
-```bash
-# فقط بعد از انتشار Final معتبر، با قفل reconciliation و توقف writerها:
-CH_CONFIG=/secure/client.xml bash publish_final_alerts.sh telecom_dev 400 10000
-```
 
-اسکریپت alert stage را می‌سازد، از `v_alerts_final` درج و verify می‌کند و EXCHANGE انجام می‌دهد؛ snapshot قبلی در `alerts_new` باقی می‌ماند. rollback هر دو جدول و gate reader مطابق runbook است. Job با هر Reconciliation اجرا می‌شود؛ لازم نیست همیشه running باشد. برای تولید alert زنده اصلاً این Job اجرا نمی‌شود.
-
-برای diff دقیق staging به‌جای اتکا به sum، از الگوی `UNION ALL` در DDL موجود استفاده کنید، نام final را به final_new تغییر دهید؛ `established_cnt,total_attempts` از نسخه ۱.۳ در `uniqExact` لحاظ شده‌اند. نرخ‌ها را با invariants NULL-safe مقایسه کنید. در SQL `FROM t AS alias FINAL` نه `FROM t FINAL AS alias`. برای نام DB ورودی Bash فقط allowlist `telecom_dev|telecom_standard|telecom_fixture`؛ هیچ نام arbitrary از user input وارد SQL نشود. اسکریپت `set -euo pipefail`، lock (flock)، exit غیرصفر در failure، و نام‌گذاری/پاکسازی staging با سیاست روشن؛ پس از swap rollback table را بلافاصله drop نکنید.
+برای diff staging exact از الگوی UNION ALL و count هر طرف و uniqExact tuple(region_id,همه شمارنده‌ها) استفاده کنید؛ sum تنها کافی نیست. قبل/بعد diff و snapshot id و run metadata را نگه دارید. اگر cutoff نامعلوم است PASS ندهید؛ پنجره خارج cutoff با Stream موجود هم خطای انتشار است. قفل run، allowlist DB، `set -euo pipefail` و rollback تست‌شده ضروری‌اند.
 
 ## ۸. راه‌اندازی ClickHouse و Grafana، امنیت و منابع
 
@@ -691,7 +763,7 @@ contracts/{streaming,batch}.md
 evidence/{dev,standard,fixture}/
 ```
 
-فایل SQL اصلی واقعاً داخل بسته وجود دارد؛ سایر اسکریپت‌ها و Compose در Markdown پیشنهاد شده‌اند نه فایل اجرایی تحویل‌شده. DDL init در image official برای initialization اجرا می‌شود؛ روی volume موجود migration لازم است، `IF NOT EXISTS` ساختار موجود را عوض نمی‌کند. رفتار entrypoint نسخه انتخابی را آزمایش کنید. `docker compose down -v` داده‌ها، checkpoint و تنظیمات نام‌گذاری شده را نابود می‌کند؛ فقط محیط تست disposable یا پس از backup و تأیید صریح.
+این ساختار هدف است؛ SQL و بسته Phase 1 موجود هنوز نسخه ۱.۴ هستند. ابتدا DDL و اسکریپت‌ها با ۱.۷ هماهنگ شوند. DDL init در image official برای initialization اجرا می‌شود؛ روی volume موجود migration لازم است، `IF NOT EXISTS` ساختار موجود را عوض نمی‌کند. رفتار entrypoint نسخه انتخابی را آزمایش کنید. `docker compose down -v` داده‌ها، checkpoint و تنظیمات نام‌گذاری شده را نابود می‌کند؛ فقط محیط تست disposable یا پس از backup و تأیید صریح.
 
 ### ۸.۲. Compose پیشنهادی با نسخه‌های قابل تنظیم
 
@@ -758,16 +830,22 @@ CREATE USER IF NOT EXISTS grafana_reader IDENTIFIED BY 'PASSWORD_PLACEHOLDER' SE
 CREATE USER IF NOT EXISTS stream_writer IDENTIFIED BY 'PASSWORD_PLACEHOLDER';
 CREATE USER IF NOT EXISTS batch_writer IDENTIFIED BY 'PASSWORD_PLACEHOLDER';
 GRANT SELECT ON telecom_dev.dim_cells TO stream_writer;
-GRANT INSERT ON telecom_dev.kpi_cell_minute_stream TO stream_writer;
+GRANT INSERT, SELECT ON telecom_dev.cdr_clean_stream TO stream_writer;
+-- همان writer، ثبت marker فقط پس از write موفق:
+GRANT INSERT, SELECT ON telecom_dev.stream_progress TO stream_writer;
+ALTER USER stream_writer SETTINGS async_insert=0;
 GRANT INSERT ON telecom_dev.pipeline_metrics TO stream_writer;
 GRANT SELECT ON telecom_dev.dim_cells TO batch_writer;
 GRANT INSERT ON telecom_dev.pipeline_metrics TO batch_writer;
--- stage از نسخه ۱.۳ در init موجود است:
-GRANT INSERT ON telecom_dev.kpi_cell_minute_batch_stage TO batch_writer;
+-- stage رخداد جدید ۱.۷؛ تولید KPI stage فقط DB owner
+GRANT INSERT ON telecom_dev.cdr_clean_batch_stage TO batch_writer;
+ALTER USER batch_writer SETTINGS async_insert=0;
 GRANT SELECT ON telecom_dev.dim_cells TO grafana_reader;
 GRANT SELECT ON telecom_dev.v_kpi_stream TO grafana_reader;
 GRANT SELECT ON telecom_dev.v_kpi_final TO grafana_reader;
-GRANT SELECT ON telecom_dev.cell_alerts TO grafana_reader;
+GRANT SELECT ON telecom_dev.v_alert_history TO grafana_reader;
+GRANT SELECT ON telecom_dev.v_active_alerts TO grafana_reader;
+GRANT SELECT ON telecom_dev.v_alert_run_state TO grafana_reader;
 GRANT SELECT ON telecom_dev.pipeline_metrics TO grafana_reader;
 GRANT SELECT ON telecom_dev.v_reconciliation_diff TO grafana_reader;
 GRANT SELECT ON telecom_dev.v_final_diff TO grafana_reader;
@@ -787,7 +865,7 @@ ch(){ docker compose exec -T clickhouse sh -c 'clickhouse-client --user "$CLICKH
 # فقط قبل از شروع pipeline یا در maintenance:
 ch "TRUNCATE TABLE $db.dim_cells"
 ch "INSERT INTO $db.dim_cells (cell_id,region_id,technology,capacity_mbps,active) FORMAT CSVWithNames" < "$csv"
-ch "SELECT count(),uniqExact(cell_id) FROM $db.dim_cells FINAL"
+ch "SELECT count(),uniqExact(cell_id) FROM $db.dim_cells"
 ```
 
 مقادیر انتظار 20/200. برای production staging inventory بهتر است؛ داده ثابت پروژه load یک‌باره کافی. نام دیتابیس را allowlist کنید. تست `SELECT version(),timezone()` و `SHOW CREATE TABLE` پس از init. از میزبان: `curl -fsS http://127.0.0.1:8123/ping`، Grafana `/api/health`، `docker compose ps`، `docker compose logs`.
@@ -805,7 +883,7 @@ ch "SELECT count(),uniqExact(cell_id) FROM $db.dim_cells FINAL"
 
 ### ۸.۴. RAM / VPS
 
-۱M raw به حدود ۲۰k KPI تبدیل می‌شود؛ DB single-node کافی. 4GB/2 CPU برای ClickHouse نقطه شروع، در ماشین کم‌رم 2GB پس از اندازه‌گیری. مقدار 0.85 نسبت memory و mark cache 512MB در یادداشت عملیاتی آمده، تضمین OOM نیست. server memory tracker همه overhead و مصرف سیستم را پوشش نمی‌دهد؛ cgroup limit، concurrency، max_memory_usage و cache را با headroom تنظیم کنید. مثال اختیاری برای 4GB:
+تا ۱M رخداد در ClickHouse ذخیره می‌شود و View حدود ۲۰k KPI منطقی تولید می‌کند؛ DB single-node نقطه شروع است. 4GB/2 CPU برای ClickHouse نقطه شروع، در ماشین کم‌رم 2GB پس از اندازه‌گیری. مقدار 0.85 نسبت memory و mark cache 512MB در یادداشت عملیاتی آمده، تضمین OOM نیست. server memory tracker همه overhead و مصرف سیستم را پوشش نمی‌دهد؛ cgroup limit، concurrency، max_memory_usage و cache را با headroom تنظیم کنید. مثال اختیاری برای 4GB:
 
 ```xml
 <clickhouse>
@@ -862,11 +940,11 @@ providers:
 
 | Dashboard | منبع | هدف |
 |---|---|---|
-| NOC Live | v_kpi_stream_published, v_active_alerts, v_alerts_stream | پنجره‌های بسته‌شده با Watermark؛ هنوز قابل اصلاح با Batch؛ refresh 5s اختیاری |
-| NOC Final | v_kpi_final, cell_alerts, v_alert_history | تحلیل تاریخی تطبیق‌یافته و API؛ snapshot stable |
-| Pipeline Quality | pipeline_metrics، diff views، evidence logs، Prometheus | کیفیت، late، lag، قبل/بعد، وضعیت run |
+| NOC Live | v_kpi_stream, v_active_alerts | پنجره‌های بسته‌شده با Watermark؛ هنوز قابل اصلاح با Batch؛ refresh 5s اختیاری |
+| NOC Final | v_kpi_final, v_alert_history | تحلیل تاریخی تطبیق‌یافته و API؛ snapshot stable |
+| Pipeline Quality | pipeline_metrics، diff views، evidence logs؛ Prometheus اختیاری | کیفیت، late، lag، قبل/بعد، وضعیت run |
 
-PDF حداقل سه نمودار (تعداد تماس، drop rate، هشدار) می‌خواهد. پیشنهاد: ۶ پنل Final شامل Stat attempts/established، series شمارنده outcome، drop/fail per cell، weighted region، هشدار table، timeline هشدار (state timeline یا bar). Live تعداد/نرخ پنجره بسته‌شده و آخرین closed cutoff/coverage؛ pipeline پنل diff قبل و بعد، rejected/duplicate، duration/lag و وضعیت زیرساخت. از ارائه ۲۰۰ خط هم‌زمان پرهیز؛ region و cell فیلتر. `db` single-value custom فقط `telecom_dev,telecom_standard`؛ fixture در داشبورد آزمون جدا. متغیر region/cell Multi + Include All با custom All خالی تا همه valueها expand شوند (فیلتر SQL quoted). `SELECT DISTINCT region_id FROM ${db}.dim_cells FINAL ORDER BY region_id` و `SELECT DISTINCT cell_id FROM ${db}.dim_cells FINAL WHERE region_id IN (${region:sqlstring}) ORDER BY cell_id`. DB فقط allowlist؛ arbitrary input به identifier نه. اگر پنل API یا frontend جدا دارد پارامترها bind شود.
+PDF حداقل سه نمودار (تعداد تماس، drop rate، هشدار) می‌خواهد. پیشنهاد: ۶ پنل Final شامل Stat attempts/established، series شمارنده outcome، drop/fail per cell، weighted region، هشدار table، timeline هشدار (state timeline یا bar). Live تعداد/نرخ پنجره منتشرشده، آخرین published_batch_id و anchor زمانی؛ coverage از progress پایان Run؛ pipeline پنل diff قبل و بعد، rejected/duplicate، duration/lag و وضعیت زیرساخت. از ارائه ۲۰۰ خط هم‌زمان پرهیز؛ region و cell فیلتر. `db` single-value custom فقط `telecom_dev,telecom_standard`؛ fixture در داشبورد آزمون جدا. متغیر region/cell Multi + Include All با custom All خالی تا همه valueها expand شوند (فیلتر SQL quoted). `SELECT DISTINCT region_id FROM ${db}.dim_cells ORDER BY region_id` و `SELECT DISTINCT cell_id FROM ${db}.dim_cells WHERE region_id IN (${region:sqlstring}) ORDER BY cell_id`. DB فقط allowlist؛ arbitrary input به identifier نه. اگر پنل API یا frontend جدا دارد پارامترها bind شود.
 
 بازه absolute UTC در داده تاریخی: dev 2026-01-01 00:00 تا 00:20، standard تا 01:40 (exclusive end در query SQL API). Auto-refresh زمان واقعی داده را تغییر نمی‌دهد. برای No Data ابتدا `SELECT min(window_start),max(window_start),count() FROM telecom_dev.v_kpi_stream`، سپس Final، موجود بودن inventory، time filter، database و user privileges. اگر final هنوز publish نشده پیغام واضح، نه صفر ساختگی. Grafana timezone UTC و درصد unit Percent(0–100)، threshold 20؛ null gap (connect null off). برای نمایش دقیقه‌ای time series `time` و order by time؛ بعد از انتخاب format Time series، column string مثل cell_id label است (نسخه plugin را تست کنید).
 
@@ -891,8 +969,8 @@ GROUP BY time,cell_id ORDER BY time,cell_id;
 
 -- ۳. هشدارهای نهایی (Table)
 SELECT window_start,region_id,cell_id,round(drop_rate,2) AS drop_rate_pct,
-       established_cnt,run_start,run_windows,detected_at
-FROM ${db}.cell_alerts
+       established_cnt,run_start,run_windows
+FROM ${db}.v_alert_history
 WHERE $__timeFilter(window_start)
  AND region_id IN (${region:sqlstring}) AND cell_id IN (${cell:sqlstring})
 ORDER BY window_start DESC,cell_id;
@@ -915,24 +993,22 @@ SELECT recorded_at,run_id,pipeline_type,input_rows,valid_rows,duplicate_rows,rej
 FROM ${db}.pipeline_metrics ORDER BY recorded_at DESC LIMIT 50;
 ```
 
-Live همان Query ۱ و ۲ با `v_kpi_stream_published` و عنوان Watermark-closed / Not reconciled؛ نبود پنجره باز No data نه صفر، آخرین window و watermark و وضعیت ingest نمایش داده شود؛ لاگ‌های زمان اجرا در dashboard جدا، چون recorded_at تاریخ اجرای فعلی است نه 2026-01-01. برای alert live از `v_active_alerts` و `v_alerts_stream`، نتیجه tentative؛ alert final از `cell_alerts`/`v_alert_history`. Grafana-managed notification rule از `network_value` استفاده می‌کند و هر ۱۰ ثانیه (پیشنهادی) با Pending=0 ارزیابی می‌شود. Rule سلامت جدا؛ data_state نامعلوم/قدیمی را به عنوان healthy نمایش نده. پنل تاریخچه را با Rule جایگزین نکن. Drill-down منطقه به cell و trace link در صورت آماده بودن API. Export JSON و test با volume جدید Grafana، نه حذف volume DB.
+Live همان Query ۱ و ۲ با `v_kpi_stream` و عنوان Watermark-closed / Not reconciled؛ نبود پنجره باز No data نه صفر، آخرین window و watermark و وضعیت ingest نمایش داده شود؛ لاگ‌های زمان اجرا در dashboard جدا، چون recorded_at تاریخ اجرای فعلی است نه 2026-01-01. برای alert live از `v_active_alerts`، نتیجه tentative؛ alert final از `v_alert_history`. Grafana-managed notification rule از `network_value` استفاده می‌کند و هر ۱۰ ثانیه (پیشنهادی) با Pending=0 ارزیابی می‌شود. Rule سلامت جدا؛ data_state نامعلوم/قدیمی را به عنوان healthy نمایش نده. پنل تاریخچه را با Rule جایگزین نکن. Drill-down منطقه به cell و trace link در صورت آماده بودن API. Export JSON و test با volume جدید Grafana، نه حذف volume DB.
 
 API هم‌تیمی: `GET /health` (health حقیقی DB با timeout) و `GET /api/v1/kpi?dataset=dev&region_id=R1&cell_id=CELL0001&from=...&to=...`؛ مسیر/نام پارامتر پیشنهاد است. allowlist dataset، UTC ISO، [from,to)، region/cell optional و paginated محدود. منبع نهایی view؛ درخواست live explicit و response status watermark_closed/reconciled (نام status پیشنهادی؛ زمان cutoff/coverage در metadata)، rate NULL به JSON null نه NaN. endpoint اضافی alerts/trace اختیاری. برای aggregation منطقه همان query weighted و بدون avg. احراز هویت برای دسترسی شبکه بیرونی. عدم final آماده → status مشخص و عدم نمایش نتیجه به‌عنوان قطعی.
 
-### ۹.۴. Prometheus و قرارداد Monitoring با هم‌تیمی
+### ۹.۴. Monitoring حداقلی (Prometheus اختیاری)
 
-همان Grafana با دو datasource: ClickHouse برای KPI شبکه و run summary/diff، Prometheus برای Kafka/Spark operational time-series. یک Pipeline Quality dashboard با بخش‌های Data Quality و Infrastructure؛ dashboard چهارم اختیاری، نه الزام. Prometheus در profile جدا و شبکه خصوصی؛ datasource URL داخلی مانند `http://prometheus:9090` فقط پس از توافق deployment. پورت exporterها public نشود. از گزارش §۴.۳ این متریک‌ها لازم است؛ نام‌های Prometheus نهایی بسته به JMX exporter/rules هستند، فعلاً معنای metric را قرارداد کنید نه PromQL ساختگی.
+سه داشبورد Live، Final و Pipeline Quality حفظ می‌شوند. ClickHouse datasource برای KPI/diff/summary لازم است؛ Prometheus و exporter آماده فقط در صورت نیاز و منابع موجود استفاده شوند. هیچ custom exporter یا endpoint اختصاصی Spark/Kafka/ClickHouse در MVP الزامی نیست. JSONL از Spark Progress، log سرویس و `docker stats` برای runtime evidence کافی است. پنل Quality از داده واقعی در ClickHouse استفاده کند؛ متریک‌های موجود در log را در گزارش عملیات ارائه کنید، نه عدد ساختگی در Grafana.
 
-| داده | تولیدکننده/مالک | انتظار Grafana |
-|---|---|---|
-| UnderReplicatedPartitions، OfflinePartitionsCount، ActiveControllerCount، ISR/throughput/request errors، disk usage | Kafka owner، JMX exporter و disk exporter | سلامت broker/controller، under-replicated=0 و active controller=1 در حالت سالم؛ alert disk 70/85% پیشنهادی |
-| Kafka backlog واقعی | Streaming/Kafka owner، مقایسه LogEndOffset با end offset آخرین batch موفق برای هر topic/partition | lag per partition و sum، last update، unknown در restart/no progress؛ نه lag consumer group معمولی |
-| Spark progress | Streaming owner، StreamingQueryListener + exporter یا JSONL durable | batchId، query name/id، input/processed rate، duration، watermark/max event time، stateOperators.numRowsDroppedByWatermark، sink success |
-| Data quality | Streaming/Batch owners → CH run summary و evidence | raw input، accepted unique، duplicate، rejected، late evidence، status، run_id |
-| Replay coverage | Streaming owner → DB owner، run metadata | dataset, raw_snapshot_id, run_id, output_mode, end offsets، effective watermark/closed cutoff، sink success، closed/pending/mismatch counts |
-| ClickHouse | DB owner، query_log/system.parts و exporter اختیاری | storage/parts، query duration و write errors |
+| داده | روش حداقلی |
+|---|---|
+| Spark | `lastProgress` یا progress JSONL: batchId، numInputRows، مدت/rate، eventTime.watermark، stateOperator dropped، status write |
+| Lag | LEO هر partition منهای processed next offset آخرین batch موفق؛ sum و timestamp در log، خلاصه پایانی در pipeline_metrics |
+| Kafka / CH | log سرویس، `docker stats` و `system.parts`؛ healthcheck و disk usage |
+| Data Quality / Coverage | pipeline_metrics + summary.json، target/processed offsets، Watermark و marker انتشار |
 
-Lag = sum(max(0, LEO_p - processed_next_offset_p)) روی partitionهای یکسان؛ endOffset بعد از batch موفق (exclusive next offset)، نه offset batch در حال اجرا. LEO باید با isolation/read semantics هم‌خوان باشد؛ اگر transaction استفاده شود تفاوت visible end بررسی شود. Spark Kafka source commit استاندارد consumer group ندارد؛ exporter عادی group lag به تنهایی معتبر نیست. داده timestamp UTC، scrape 15s نقطه شروع، labelهای محدود dataset/query/topic/partition/broker؛ event_id یا run_id متغیر را label پرکاردینالیتی نکنید. Spark مالک endpoint/metric mapping و نمونه خروجی و اتصال Prometheus را تحویل دهد؛ DB/Grafana مالک datasource/panel است. ثبت raw progress و timestampها برای replay دفاع لازم است. `numRowsDroppedByWatermark` در operatorها ممکن است دقیقاً برابر تعداد event یکتای دیررس نباشد؛ جمع کور ممنوع. اگر Prometheus به دلیل منابع عقب افتاد، evidence progress JSONL + run summary CH و گزارش lag واقعی باید باقی بماند؛ metric missing را صفر نشان ندهید. DDL فعلی pipeline_metrics بدون ستون watermark و late است؛ فعلاً evidence JSON + Prometheus، migration جدا با توافق (نه تغییر قرارداد ۸ ستون KPI).
+Lag = sum(max(0,LEO_p - processed_next_offset_p)) با semantics یکسان و timestamp نزدیک. Consumer-group lag معمولی Spark کافی نیست؛ offset distance لزوماً تعداد دقیق پیام نیست. مقدار نامعلوم NULL، نه صفر. `numRowsDroppedByWatermark` را کور جمع نکنید. از metrics آماده در صورت وجود استفاده کنید؛ Prometheus scrape/label و شبکه خصوصی فقط وقتی استفاده می‌شود که exporter آماده و معتبر باشد. هیچ پورت عمومی جدید باز نکنید.
 
 ## ۱۰. عملیات، تست، بنچمارک و برنامه تیم
 
@@ -986,17 +1062,17 @@ RCA پیشنهادی: در محیط تست SELECT کاربر read-only را مو
 | Restart/Replay | توقف در ingest؛ restart همان checkpoint؛ replay تازه جدا | قبل از reconcile closed scope دقیق و unique، tail جدا؛ Final کامل مطابق baseline | offsets و logs و comparison |
 | Late | dev ایزوله، watermark progress + LATE0001 | سیاست late قابل مشاهده و Batch اصلاح می‌کند | progress + raw derived + before/after |
 
-تکمیلی: مرز دقیقه، FAILED مساوی start/end، صفر مخرج → NULL، exactly 20% بدون هشدار، 14 established بدون هشدار، دو دقیقه qualified با gap هشدار نیست؛ ۲ دقیقه متوالی هست. retry همان snapshot، retry batch failure، staging ناقص نباید publish شود، duplicate با payload متناقض، پنجره اضافه stream در final حذف، missing stream اصلاح، restore exact diff، negative permissions، Grafana UTC filters، API weighted totals. شواهد هر تست `evidence/<dataset>/<run_id>/`، نه فایل اصلی یا secrets. `make verify-all` پیشنهاد برای یک فرمان و CI. گزارش PASS فقط بعد از اجرای واقعی.
+تکمیلی: مرز دقیقه، FAILED مساوی start/end، صفر مخرج → NULL، exactly 20% بدون هشدار، 14 established بدون هشدار، دو دقیقه qualified با gap هشدار نیست؛ ۲ دقیقه متوالی هست. retry همان snapshot، retry batch failure، staging ناقص نباید publish شود، پنجره اضافه stream در final حذف، missing stream اصلاح، restore exact diff، negative permissions، Grafana UTC filters، API weighted totals. شواهد هر تست `evidence/<dataset>/<run_id>/`، نه فایل اصلی یا secrets. `make verify-all` پیشنهاد برای یک فرمان و CI. گزارش PASS فقط بعد از اجرای واقعی.
 
 ### ۱۰.۳. بنچمارک و گزارش نهایی
 
-روی هر دو dataset و منابع ثابت، تگ image/digest، CPU limit/RAM، نوع storage، partition count، rate limit، batch size/trigger، watermark، warm/cold cache، نسخه Spark/JDBC/Java، seed، تعداد دفعات اجرا و زمان شروع/پایان ثبت. نرخ `input_rows / duration_sec` با تعریف دقیق محدوده ingest/processing/end-to-end. CPU و RSS/cgroup peak از sampling دوره‌ای `docker stats` (یک snapshot peak نیست)، فضای disk از volume/files و `system.parts`، query duration و memory از system.query_log. `SYSTEM FLUSH LOGS` در صورت نیاز با admin. داده خام و Parquet را با schema و داده یکسان مقایسه؛ زمان تبدیل را جدا از زمان read ثبت کنید. مقایسه query with FINAL vs without فقط برای نمایش خطر correctness یا زمانی که خروجی دقیقاً برابر است، نه به‌عنوان بهینه‌سازی قابل استفاده. حداقل سه تکرار پیشنهادی، median و range؛ اعداد زیر جای خالی‌اند، نه داده ساختگی.
+روی dev و standard با منابع ثابت، نسخه image/Spark، تنظیم trigger/Watermark/partition و زمان اجرا را ثبت کنید. حداقل یک اجرای معتبر هر variant؛ در صورت نویز تکرار اختیاری. اندازه‌گیری ضروری: تعداد ورودی، زمان کل، throughput (`input_rows/duration_sec` با scope یکسان)، CPU و peak RAM از sampling `docker stats`، فضای disk و صحت خروجی. JSONL.gz و Parquet روی داده/schema یکسان مقایسه شوند؛ زمان تبدیل جدا از زمان read. برای ریسک collect_list اندازه state/peak RAM را در dev و standard بررسی کنید. یک زمان نمونه Query KPI برای اطمینان از interval Grafana مفید است؛ P50/P95، warm/cold matrix و مقایسه کامل ۱.۴/۱.۷ اختیاری و فقط در صورت نیاز. برای Batch زمان end-to-end شامل آماده‌سازی Spark، انتقال رخداد، Aggregation ClickHouse و انتشار KPI باشد؛ زمان هر مرحله را نیز ساده ثبت کنید. مقایسه اختیاری ۱.۶.۱ با ۱.۷ باید همین scope را داشته باشد. اعداد پایین TBD هستند؛ هیچ ادعای برتری سرعت وجود ندارد.
 
 ```sql
 SELECT database,table,sum(rows) AS physical_rows,formatReadableSize(sum(bytes_on_disk)) AS disk
 FROM system.parts WHERE active AND database LIKE 'telecom_%' GROUP BY database,table;
 SELECT query_duration_ms,memory_usage,read_rows,query FROM system.query_log
-WHERE type='QueryFinish' AND query ILIKE '%kpi_cell_minute%' ORDER BY event_time DESC LIMIT 20;
+WHERE type='QueryFinish' AND (query ILIKE '%v_kpi_stream%' OR query ILIKE '%cdr_clean_stream%' OR query ILIKE '%cdr_clean_batch_stage%' OR query ILIKE '%kpi_cell_minute%') ORDER BY event_time DESC LIMIT 20;
 ```
 
 | dataset / variant | total sec | rows/sec | CPU | peak RAM | disk | correctness |
@@ -1014,30 +1090,30 @@ PDF اولیه storage+batch را یک نقش و API+BI را یک نقش می‌
 
 | نقش | مسئولیت اصلی | رابط تحویل |
 |---|---|---|
-| Ingestion/HDFS | Producer, Kafka, raw, integrity, lab و Parquet؛ مالک Kafka طبق توافق جدید تیم | topics/manifest/offset + JMX/lag exporter مشترک با Streaming |
-| Streaming | validation/dedup/window/watermark/replay/quality + progress exporter | قرارداد 01 + stream table + coverage/metrics |
-| Batch | Spark SQL مستقل، reference و evidence | قرارداد 02 + batch stage |
-| شما (DB + Grafana) | schema, network/users, stage publish/reconciliation/alert, dashboard, backup | views + Grafana JSON + run evidence |
+| Ingestion/HDFS | Producer, Kafka, raw, integrity, lab و Parquet؛ مالک Kafka طبق توافق جدید تیم | topics/manifest/offset + شواهد lag مشترک با Streaming |
+| Streaming | validation/dedup/window/watermark/replay/quality + progress log و batch marker | قرارداد 01 + closed-event table + coverage/metrics |
+| Batch | Spark SQL مستقل: validation/dedup/enrichment، رخداد معتبر و evidence | قرارداد 02 + stage رخداد |
+| شما (DB + Grafana) | schema, network/users, KPI Aggregation هر دو مسیر، stage publish/reconciliation/alert, dashboard, backup | views + Grafana JSON + run evidence |
 | API/DevOps/QA | API, Compose integration, CI/K8s, acceptance هماهنگ با همه | health/endpoint/evidence |
 
-نقش پنجم پرحجم است؛ CI/K8s را کوچک نگه دارید، QA مسئولیت مشترک. تقسیم RCA/benchmark بین اعضا؛ هر کس سهم خود را گزارش کند. مالک Reconciliation در این سند DB پیشنهاد شده، چون stage/swap و alerts در DB هستند؛ Batch مسئول صحت input/output و اجرای دوباره job است. توافق روز اول ضروری.
+نقش پنجم پرحجم است؛ CI/K8s را کوچک نگه دارید، QA مسئولیت مشترک. تقسیم RCA/benchmark بین اعضا؛ هر کس سهم خود را گزارش کند. مالک Reconciliation در این سند DB پیشنهاد شده، چون stage/swap و alerts در DB هستند؛ Batch مسئول صحت ورودی و رخداد خروجی و اجرای دوباره job است؛ DB مسئول صحت KPI محاسبه‌شده است. توافق روز اول ضروری.
 
 | زمان | کار شما | وابستگی/خروجی Sync |
 |---|---|---|
-| روز ۱ — Sync 1 | DDL و contracts، pin image smoke، Compose و users، mock data | نام topics, DB, JDBC, checkpoints, staging, API، Append/coverage، exporter ownership و منابع توافق شود |
+| روز ۱ — Sync 1 | DDL و contracts، pin image smoke، Compose و users، mock data | نام topics, DB, JDBC, checkpoints, staging, API، Append/coverage، progress/lag evidence و منابع توافق شود |
 | روز ۲–۴ | inventory، سه پنل اجباری با mock، SQL alert و diff، backup اولیه | کار موازی، هیچ انتظار برای Spark کامل |
 | روز ۵ — Sync 2 | اتصال stream dev، Batch staging dev، Fixture و نخستین publish | dev end-to-end و evidence |
 | روز ۶–۷ — Sync 3 | standard، ۲۰k windows، ۲ incident، late/reconcile، backup | exact diff و benchmark اولیه |
 | روز ۸–۹ | restart/replay قبل از reconcile، permission RCA، dashboard/JSON، trace و benchmark | تکمیل آزمون‌ها و گزارش |
 | روز ۱۰ — Sync 4 | clean deployment تست‌شده، evidence، دفاع | تمرین demo؛ ۲ هفته رسمی حاشیه اطمینان |
 
-Daily sync 15min، تغییر schema فقط با version و اعلام به همه. روز اول تعیین کنید همه روی یک میزبان هستند یا VPN/SSH، نسخه‌ها، checkpoint persistence، مکان raw و stage publish، مالک alert/reconcile و API. Prometheus عملیاتی پیشنهاد نسخه ۱.۱ با مالکیت exporter توسط مسئول هر سرویس؛ در کمبود منابع evidence جایگزین. ارتقاهای optional: cAdvisor، trace endpoint، quarantine/diff dashboard، drill-down و make verify-all؛ به جای صحت اجباری وقت صرف K8s بزرگ یا telemetry نکنید.
+Daily sync 15min، تغییر schema فقط با version و اعلام به همه. روز اول تعیین کنید همه روی یک میزبان هستند یا VPN/SSH، نسخه‌ها، checkpoint persistence، مکان raw و stage publish، مالک alert/reconcile و API. Prometheus/exporter آماده اختیاری؛ progress JSONL و lag evidence ضروری. ارتقاهای optional: cAdvisor، trace endpoint، quarantine/diff dashboard، drill-down و make verify-all؛ به جای صحت اجباری وقت صرف K8s بزرگ یا telemetry نکنید. نقش Streaming قرارداد رخداد و marker در همان foreachBatch را تحویل می‌دهد؛ مالک DB DDL، Aggregation View مسیر Stream، SQL Aggregation مسیر Batch و query benchmark را می‌سازد.
 
 ### ۱۰.۵. چک‌لیست تحویل سهم شما
 
 - [ ] قراردادهای 01/02 توسط تیم تأیید و نسخه‌گذاری شده‌اند.
 - [ ] Compose ثابت، health و DNS، password خارج Git، DB غیرعمومی، data volume پایدار.
-- [ ] هر سه DB و ۸ جدول / ۱۰ ویو؛ inventory درست؛ stage lifecycle و grantها.
+- [ ] هر سه DB و ۸ جدول / ۷ ویو هدف؛ inventory درست؛ stage lifecycle و grantها.
 - [ ] stream logical counts و restart/replay بدون duplicate قبل از reconcile.
 - [ ] batch snapshot مستقل، verify+publish، diff final صفر، ۲ incident و ۸ پنجره baseline.
 - [ ] live و final و quality dashboard + JSON، فیلتر UTC تاریخی، ۳ نمودار اجباری.
@@ -1046,7 +1122,7 @@ Daily sync 15min، تغییر schema فقط با version و اعلام به هم
 
 ### منابع خارجی برای موارد اصلاحی و چک نسخه
 
-- Spark 3.5.8 Structured Streaming (Unsupported Operations، foreachBatch، watermark): https://spark.apache.org/docs/3.5.8/structured-streaming-programming-guide.html
+- Spark 3.5.6 Structured Streaming (Unsupported Operations، foreachBatch، watermark): https://spark.apache.org/docs/3.5.6/structured-streaming-programming-guide.html
 - Grafana ClickHouse data source configuration (HTTP و readonly): https://grafana.com/docs/plugins/grafana-clickhouse-datasource/latest/configure/
 - Grafana troubleshooting: https://grafana.com/docs/plugins/grafana-clickhouse-datasource/latest/troubleshooting/
 - بررسی رفتار FINAL و partها: https://clickhouse.com/resources/engineering/clickhouse-optimize-table-final
@@ -1054,8 +1130,15 @@ Daily sync 15min، تغییر schema فقط با version و اعلام به هم
 
 منابع جدید: گزارش هم‌تیمی `kafka-spark-streaming-rnd-fa(1).md`؛ Spark 3.5.6 https://spark.apache.org/docs/3.5.6/structured-streaming-programming-guide.html و https://spark.apache.org/docs/3.5.6/structured-streaming-kafka-integration.html و https://spark.apache.org/docs/3.5.6/api/java/org/apache/spark/sql/streaming/StreamingQueryProgress.html. منابع خارجی برای تکمیل نقاط فنی استفاده شده‌اند. هیچ تست اجرایی Spark/ClickHouse/Grafana، سازگاری تگ خاص، دسترسی VPS یا اندازه‌گیری کارایی انجام نشده است. ابتدا یک dev smoke test واقعی انجام دهید و سپس قرارداد را freeze کنید.
 
-## ۱۱. Runbook هشدار نسخه ۱.۴ (مرجع اجرایی)
 
-- اجرا: Spark در طول Run فعال؛ ClickHouse view معمولی هنگام SELECT محاسبه؛ Grafana server هر ۱۰ ثانیه مستقل از مرورگر ارزیابی می‌کند؛ helper کنترل از progress موفق فراخوانی می‌شود، نه loop جدا؛ Job Final یک بار پس از Reconciliation اجرا می‌شود.
-- وضعیت فعلی `alert_value=-1/0/1` در کنار `data_state`؛ Rule شبکه از `network_value` (آخرین تصمیم معلوم) استفاده می‌کند تا stale/gap به recovery کاذب تبدیل نشود. Rule سلامت جدا. Live به Batch وابسته نیست. Replay جدید در مقصد مجزا؛ notificationها در reset اداری pause/mute شوند. برای سرعت Replay تضمین تحویل تک‌تک notificationها نداریم؛ تاریخچه Final کامل حفظ می‌شود.
-- **راهنمای کامل**: `03_Alerting_Runbook.md` بخش‌های ۱ تا ۸ شامل SQL کوئری Rule، فیلدهای control، دستور اجرای helper و Job، معماری، تنظیمات contact point و notification policy، state، آزمون‌ها و ترتیب migration. این راهنما بخشی از قرارداد اجرایی ۱.۴ است. `01_init.sql` به تنهایی فقط schema را ایجاد می‌کند؛ نه Spark publisher را اجرا می‌کند و نه Grafana Rule را نصب یا job را schedule می‌کند.
+## ۱۱. گیت‌های پذیرش ویژه ۱.۷ و تغییر فایل‌های اجرایی
+
+- Spark 3.5.6: chain dedup + collect_list + explode در Append، مرز event time، late، restart همان checkpoint، tail؛ تست dev سپس standard، بازنگری طرح و امکان بازگشت به ۱.۶.۱ برای Batch یا نسخه ۱.۴ برای chain Streaming در صورت شکست تست.
+- ClickHouse: تکرار یکسان → یک رخداد منطقی، marker تکراری بی‌اثر، batch نیمه‌نوشته بدون marker نامرئی، شکست وسط write / بعد از write قبل marker / بعد marker قبل بازگشت callback یا commit، restart بدون double count؛ Run تازه ایزوله و یک writer. در تست پذیرش exact event/KPI comparison انجام شود، نه read-back هر batch.
+- Alert: ۲۰٪ دقیق، established=14، gap، دو دقیقه متوالی، نبود یکی از دو دقیقه → UNKNOWN؛ تست NULL/MissingSeries قبل از notification، pause در توقف/پایان Run؛ تاریخچه Final dev و standard هرکدام ۸ دقیقه و ۲ incident و fixture صفر incident.
+- Benchmark حداقلی بخش ۱۰.۳: زمان، throughput، CPU، peak RAM، disk، JSONL.gz/Parquet و صحت؛ ظرفیت state در Dev/Standard، benchmark معماری موازی و p95 اختیاری.
+- Batch: load کامل رخداد، یکتایی event_id، جلوگیری از publish در failure/duplicate، Aggregation در ClickHouse، کنترل fixture و اعداد مرجع مستقل و آزمون retry کامل stage؛ هیچ Watermark در Batch.
+- Inventory و Final با MergeTree و key uniqueness پیش از مصرف؛ EXCHANGE Batch/Final، exact diff قبل/بعد، backup/restore و RCA؛ گیت‌های رسمی بخش ۱۰.۲ دست‌نخورده‌اند.
+- DDL تازه یا migration کنترل‌شده، backup اول، checkpoint قدیمی با query plan جدید reuse نشود. `01_init.sql`، grants، smoke tests، check.sh، Compose provisioning، Runbook و Phase 1 هنوز ۱.۴ هستند؛ ناشر مستقل و Job تاریخچه Alert در ۱.۷ لازم نیستند. هیچ دستور مخرب روی محیط فعلی اجرا نشود.
+
+منابع تکمیلی: https://spark.apache.org/docs/3.5.6/structured-streaming-programming-guide.html ، https://spark.apache.org/docs/3.5.6/api/python/reference/pyspark.sql/api/pyspark.sql.DataFrame.dropDuplicatesWithinWatermark.html ، https://clickhouse.com/docs/engines/table-engines/mergetree-family/replacingmergetree ، https://clickhouse.com/docs/materialized-view/incremental-materialized-view ، https://grafana.com/docs/plugins/grafana-clickhouse-datasource/latest/alerting/ .
