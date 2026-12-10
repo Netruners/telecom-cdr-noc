@@ -41,7 +41,7 @@ jobs:
           SERVER_HOST: ${{ secrets.SERVER_HOST }}
           SERVER_USER: ${{ secrets.SERVER_USER }}
         run: |
-          ssh -i ~/.ssh/deploy_key -o BatchMode=yes "${SERVER_USER}@${SERVER_HOST}" << 'EOF'
+          ssh -i ~/.ssh/deploy_key -o BatchMode=yes "${SERVER_USER}@${SERVER_HOST}" "bash -s" << 'EOF'
             set -euo pipefail
             cd /opt/telecom-cdr-noc
 
@@ -54,15 +54,19 @@ jobs:
             docker compose up -d --remove-orphans
 
             echo "Waiting for Grafana health check..."
+            HEALTHY=0
             for i in $(seq 1 18); do
               if curl -fsS http://127.0.0.1:3000/api/health > /dev/null; then
                 echo "Grafana is healthy!"
-                exit 0
+                HEALTHY=1
+                break
               fi
               sleep 5
             done
 
-            echo "ERROR: Grafana health check timed out!"
-            docker compose logs --tail=50 grafana
-            exit 1
+            if [ "$HEALTHY" -ne 1 ]; then
+              echo "ERROR: Grafana health check timed out!"
+              docker compose logs --tail=50 grafana
+              exit 1
+            fi
           EOF
