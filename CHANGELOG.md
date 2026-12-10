@@ -4,6 +4,17 @@ All notable changes to this project are documented in this file in reverse chron
 
 ---
 
+## `feat/kafka-spark-streaming` — Issue `#41`
+- **Date:** `2026-12-11 00:09 +03:30`
+- **Author:** `nikan` (review & alignment fixes by `amin-khademi`)
+### Added
+- **Kafka KRaft Single-Node (`docker-compose.yml`):** Added `confluentinc/cp-kafka:7.6.0` single-node KRaft broker + `kafka-init` (`4` partitions, `RF=1`) on `noc_net` bound to `127.0.0.1:9092`.
+- **Ingestion (`01_ingestion/`):** Added rate-configurable CDR Kafka producer (`producer.py`, `Dockerfile`, `requirements.txt`) supporting `.jsonl.gz` and `.jsonl` with backpressure handling and quarantine forwarding.
+- **Streaming (`02_streaming/`):** Added Spark Structured Streaming job (`job.py`, `schema.py`, `sink.py`, `Dockerfile`, `test_validation.py`) with stateful 1-minute UTC window aggregation, watermark deduplication, quarantine validation, and ClickHouse/Parquet/Console sinks.
+- **Developer Tooling:** Added `Makefile` and `.dockerignore`, and added `.obsidian/` to `.gitignore`.
+
+---
+
 ## `fix/36-cd-ssh-exit` — Issue `#36`
 - **Date:** `2026-12-10 16:25 +03:30`
 - **Author:** `amin-khademi`
