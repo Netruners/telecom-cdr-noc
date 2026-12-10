@@ -4,6 +4,14 @@ All notable changes to this project are documented in this file in reverse chron
 
 ---
 
+## `fix/36-cd-ssh-exit` — Issue `#36`
+- **Date:** `2026-12-10 16:25 +03:30`
+- **Author:** `amin-khademi`
+### Fixed
+- **CD Pipeline (`.github/workflows/deploy.yml`):** Executed remote deploy script via `bash -s` with clean healthcheck loop exit so SSH exits with status `0` after `Grafana is healthy!`.
+
+---
+
 ## `chore/36-parspack-auto-cd` — Issue `#36`
 - **Date:** `2026-12-10 16:01 +03:30`
 - **Author:** `amin-khademi`
