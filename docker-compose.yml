@@ -1,12 +1,55 @@
-version: '3.8'
+networks:
+  noc_net:
+    driver: bridge
+
+volumes:
+  grafana_data:
+  kafka_data:
+  spark_checkpoints:
+  quarantine:
+  parquet_output:
 
 services:
-  # Kafka KRaft mode (no Zookeeper)
+  # Grafana NOC Dashboard (05_api_grafana)
+  grafana:
+    image: grafana/grafana-oss:11.3.0
+    container_name: cdr-grafana
+    restart: unless-stopped
+    networks:
+      - noc_net
+    ports:
+      - "127.0.0.1:3000:3000"
+    mem_limit: 512m
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-change_me_in_env}
+      GF_SERVER_DOMAIN: ${GRAFANA_DOMAIN:-noc.netruners.ir}
+      GF_SERVER_ROOT_URL: ${GRAFANA_ROOT_URL:-https://noc.netruners.ir}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_SERVER_ENABLE_GZIP: "true"
+      GF_INSTALL_PLUGINS: ${GRAFANA_INSTALL_PLUGINS:-grafana-clickhouse-datasource}
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./05_api_grafana/grafana/provisioning:/etc/grafana/provisioning:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:3000/api/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  # Single-node Kafka KRaft (01_ingestion)
   kafka:
     image: confluentinc/cp-kafka:7.6.0
     hostname: kafka
     container_name: cdr-kafka
     user: "1000:1000"
+    restart: unless-stopped
+    networks:
+      - noc_net
+    ports:
+      - "127.0.0.1:9092:9092"
+    mem_limit: 1536m
     environment:
       KAFKA_NODE_ID: 1
       KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
@@ -19,141 +62,103 @@ services:
       KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
       KAFKA_LOG_DIRS: /var/lib/kafka/data
-      KAFKA_AUTO_CREATE_TOPICS_ENABLE: 'false'
-      KAFKA_HEAP_OPTS: "-Xms1g -Xmx1g"
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_HEAP_OPTS: "-Xms512m -Xmx1g"
       CLUSTER_ID: "MkU3OEVBNTcwNTJENDM2Qk"
-    ports:
-      - "127.0.0.1:9092:9092"
     volumes:
       - kafka_data:/var/lib/kafka/data
-    networks:
-      - cdr-network
     healthcheck:
       test: ["CMD-SHELL", "kafka-broker-api-versions --bootstrap-server localhost:9092"]
       interval: 10s
       timeout: 10s
       retries: 5
-    restart: unless-stopped
-    mem_limit: 1.5g
 
-  # Creates topic on startup, then exits
+  # One-shot topic initializer (4 partitions, RF=1)
   kafka-init:
     image: confluentinc/cp-kafka:7.6.0
     container_name: cdr-kafka-init
     user: "1000:1000"
+    restart: "no"
+    networks:
+      - noc_net
     depends_on:
       kafka:
         condition: service_healthy
     entrypoint: /bin/bash
-    command: -c 'echo "Waiting for Kafka to be ready..." && until kafka-topics --bootstrap-server kafka:9092 --list >/dev/null 2>&1; do sleep 2; done && echo "Creating topic telecom.cdr.raw with 4 partitions..." && kafka-topics --bootstrap-server kafka:9092 --create --if-not-exists --topic "telecom.cdr.raw" --partitions 4 --replication-factor 1 --config retention.ms=-1 && echo "Topic created successfully" && kafka-topics --bootstrap-server kafka:9092 --describe --topic "telecom.cdr.raw"'
-    networks:
-      - cdr-network
-    restart: "no"
+    command: >
+      -c 'until kafka-topics --bootstrap-server kafka:9092 --list >/dev/null 2>&1; do sleep 2; done &&
+      kafka-topics --bootstrap-server kafka:9092 --create --if-not-exists --topic "${KAFKA_TOPIC:-telecom.cdr.raw}" --partitions 4 --replication-factor 1 --config retention.ms=-1 &&
+      kafka-topics --bootstrap-server kafka:9092 --describe --topic "${KAFKA_TOPIC:-telecom.cdr.raw}"'
 
-  # Spark Structured Streaming job
+  # CDR Producer (01_ingestion, run on demand)
+  producer:
+    build:
+      context: ./01_ingestion
+      dockerfile: Dockerfile
+    container_name: cdr-producer
+    profiles: ["streaming"]
+    user: "1000:1000"
+    restart: "no"
+    networks:
+      - noc_net
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      KAFKA_TOPIC: ${KAFKA_TOPIC:-telecom.cdr.raw}
+    volumes:
+      - ${DATA_DIR:-./data}:/data:ro
+    depends_on:
+      kafka:
+        condition: service_healthy
+
+  # Spark Structured Streaming (02_streaming)
   spark-streaming:
     build:
-      context: ./streaming
+      context: ./02_streaming
       dockerfile: Dockerfile
     container_name: cdr-spark-streaming
+    profiles: ["streaming"]
     user: "1000:1000"
+    restart: unless-stopped
+    networks:
+      - noc_net
+    mem_limit: 2560m
+    cpus: "2"
     environment:
-      SPARK_DRIVER_MEMORY: 2g
-      SPARK_EXECUTOR_MEMORY: 2g
-      SPARK_SQL_SHUFFLE_PARTITIONS: 8
+      SPARK_DRIVER_MEMORY: ${SPARK_DRIVER_MEMORY:-1g}
+      SPARK_EXECUTOR_MEMORY: ${SPARK_EXECUTOR_MEMORY:-1g}
+      SPARK_SQL_SHUFFLE_PARTITIONS: ${SPARK_SQL_SHUFFLE_PARTITIONS:-8}
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
-      KAFKA_TOPIC: telecom.cdr.raw
-      STARTING_OFFSETS: earliest
-      WATERMARK_DELAY: 5 minutes
-      TRIGGER_INTERVAL: 10 seconds
+      KAFKA_TOPIC: ${KAFKA_TOPIC:-telecom.cdr.raw}
+      STARTING_OFFSETS: ${STARTING_OFFSETS:-earliest}
+      WATERMARK_DELAY: ${WATERMARK_DELAY:-5 minutes}
+      TRIGGER_INTERVAL: ${TRIGGER_INTERVAL:-10 seconds}
       CHECKPOINT_LOCATION: /data/checkpoints
       QUARANTINE_PATH: /data/quarantine
-      SINK: parquet
-      CELL_INVENTORY_PATH: /data/cell_inventory.csv
-      DATASET: dev
-      # ClickHouse settings (used when SINK=clickhouse)
-      CLICKHOUSE_HOST: clickhouse
-      CLICKHOUSE_PORT: 8123
-      CLICKHOUSE_USER: default
-      CLICKHOUSE_PASSWORD: ""
-      CLICKHOUSE_DATABASE: default
+      SINK: ${SINK:-parquet}
+      DATASET: ${DATASET_SCALE:-dev}
+      CLICKHOUSE_HOST: ${CLICKHOUSE_HOST:-clickhouse}
+      CLICKHOUSE_PORT: ${CLICKHOUSE_PORT:-8123}
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER:-default}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-}
+      CLICKHOUSE_DATABASE: ${CLICKHOUSE_DATABASE:-telecom_dev}
     volumes:
       - spark_checkpoints:/data/checkpoints
       - quarantine:/data/quarantine
-      - ./dev:/data/dev:ro
-      - ./standard:/data/standard:ro
-      - ./dev/cell_inventory.csv:/data/cell_inventory.csv:ro
-      - ./scripts:/scripts:ro
       - parquet_output:/data/output
-    networks:
-      - cdr-network
+      - ${DATA_DIR:-./data}:/data/input:ro
     depends_on:
       kafka:
         condition: service_healthy
       kafka-init:
         condition: service_completed_successfully
     healthcheck:
-      test: ["CMD-SHELL", "curl -f http://localhost:4040/api/v1/applications || exit 1"]
+      test: ["CMD-SHELL", "curl -fsS http://localhost:4040/api/v1/applications || exit 1"]
       interval: 30s
       timeout: 10s
       retries: 3
       start_period: 60s
-    restart: unless-stopped
-    mem_limit: 4g
-    cpus: '2'
 
-  # Optional ClickHouse for local end-to-end testing (dev-sink profile)
-  clickhouse:
-    image: clickhouse/clickhouse-server:24.3.1
-    container_name: cdr-clickhouse
-    profiles: ["dev-sink"]
-    environment:
-      CLICKHOUSE_DB: default
-      CLICKHOUSE_USER: default
-      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1
-    ports:
-      - "127.0.0.1:8123:8123"
-      - "127.0.0.1:9000:9000"
-    volumes:
-      - clickhouse_data:/var/lib/clickhouse
-      - ./sql/clickhouse_contract.sql:/docker-entrypoint-initdb.d/clickhouse_contract.sql:ro
-    networks:
-      - cdr-network
-    healthcheck:
-      test: ["CMD", "clickhouse-client", "--query", "SELECT 1"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-    restart: unless-stopped
-    mem_limit: 2g
-
-  # Producer (run on demand via docker compose run)
-  producer:
-    build:
-      context: ./producer
-      dockerfile: Dockerfile
-    container_name: cdr-producer
-    user: "1000:1000"
-    environment:
-      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
-      KAFKA_TOPIC: telecom.cdr.raw
-    volumes:
-      - ./dev:/data/dev:ro
-      - ./standard:/data/standard:ro
-    networks:
-      - cdr-network
-    depends_on:
-      kafka:
-        condition: service_healthy
-    restart: "no"
-
-networks:
-  cdr-network:
-    driver: bridge
-
-volumes:
-  kafka_data:
-  spark_checkpoints:
-  quarantine:
-  clickhouse_data:
-  parquet_output:
+# Remaining services will be added via feature PRs:
+# - clickhouse (04_storage / #30)
+# - batch_reconcile (03_batch_reconcile / #13)
+# - api (05_api_grafana)
