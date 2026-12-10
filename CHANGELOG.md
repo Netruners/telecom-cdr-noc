@@ -14,3 +14,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 - **CI Pipeline:** Extended `.github/workflows/ci.yml` to validate `docker compose config -q`.
+- **CD Pipeline (`#28`):** Updated `.github/workflows/deploy.yml` to sync repository files from GitHub Actions runner to `/opt/telecom-cdr-noc` over SSH (`tar` over SSH) instead of requiring outbound `git pull` from the VPS.
