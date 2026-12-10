@@ -1,0 +1,26 @@
+# Batch runtime outputs
+/data/
+/reports/
+/evidence/
+
+# Spark runtime
+spark-warehouse/
+metastore_db/
+derby.log
+
+# HDFS local lab runtime
+/hdfs_lab/
+
+# Temporary files
+*.tmp
+*.log
+
+# Local secrets
+.env
+.env.local
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
