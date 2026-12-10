@@ -1,15 +1,16 @@
-# Batch runtime outputs
+# Runtime data and generated outputs
 /data/
 /reports/
 /evidence/
+/runtime/
+
+# Local HDFS lab
+/hdfs_lab/
 
 # Spark runtime
-spark-warehouse/
-metastore_db/
-derby.log
-
-# HDFS local lab runtime
-/hdfs_lab/
+/spark-warehouse/
+/metastore_db/
+/derby.log
 
 # Temporary files
 *.tmp
@@ -17,13 +18,16 @@ derby.log
 
 # Local secrets
 .env
-.env.local
+.env.*
+!.env.example
 
 # Python
 .venv/
-__pycache__/
+**/__pycache__/
 *.py[cod]
 .pytest_cache/
+.mypy_cache/
+.ruff_cache/
 
 # Local JDBC dependencies
 /jars/

@@ -1,0 +1,39 @@
+# Git
+.git/
+
+# Python environments and caches
+.venv/
+**/.venv/
+**/__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Tests and documentation are not required in runtime image
+tests/
+docs/
+tools/
+
+# Runtime data and generated artifacts
+data/
+reports/
+evidence/
+runtime/
+hdfs_lab/
+
+# Local dependencies (JDBC driver is downloaded in Dockerfile)
+jars/
+
+# Spark runtime
+spark-warehouse/
+metastore_db/
+derby.log
+
+# Temporary files
+*.log
+*.tmp
+
+# Environment files and secrets
+.env
+.env.*
