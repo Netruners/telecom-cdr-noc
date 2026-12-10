@@ -24,3 +24,6 @@ derby.log
 __pycache__/
 *.py[cod]
 .pytest_cache/
+
+# Local JDBC dependencies
+/jars/
