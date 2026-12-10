@@ -1,18 +1,51 @@
 # Changelog
 
-All notable changes to this project will be documented in this file.
+All notable changes to this project are documented in this file in reverse chronological order (newest at the top).
 
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+---
 
-## [Unreleased]
-
-### Added
-- **Grafana (`#28`):** Added `grafana/grafana-oss:11.3.0` service to `docker-compose.yml` bound to `127.0.0.1:3000`, with `512m` memory limit, persistent `grafana_data` volume, `/api/health` healthcheck, and `grafana-clickhouse-datasource` plugin support.
-- **Provisioning (`05_api_grafana`):** Added Grafana dashboard provisioning config (`dashboards.yml`) and ClickHouse datasource template (`clickhouse.yml.example`).
-- **Environment Template:** Documented Grafana configuration variables in `.env.example`.
-- **CD Pipeline:** Added `.github/workflows/deploy.yml` to automatically deploy `main` to `/opt/telecom-cdr-noc` on the production VPS over SSH and verify Grafana health.
-- **Local Deploy Script (`#33`):** Added `scripts/deploy_prod.sh` for deploying `main` to the Dorsa Cloud VPS over SSH from inside Iran.
-
+## `chore/36-parspack-auto-cd` — Issue `#36`
+- **Date:** `2026-12-10 16:01 +03:30`
+- **Author:** `amin-khademi`
 ### Changed
-- **CI Pipeline:** Extended `.github/workflows/ci.yml` to validate `docker compose config -q`.
-- **CD Pipeline (`#28`, `#33`):** Switched `.github/workflows/deploy.yml` to manual `workflow_dispatch` (due to datacenter international port 22 restrictions) after updating it to sync files over SSH.
+- **CD Pipeline (`.github/workflows/deploy.yml`):** Restored automatic `push` trigger on `main` following migration from Iran VPS to ParsPack EU (Frankfurt) VPS (`195.248.241.53`).
+
+---
+
+## `feat/33-local-cd-script` — Issue `#33` (PR `#34`)
+- **Date:** `2026-12-10 13:56 +03:30`
+- **Author:** `amin-khademi`
+### Added
+- **Local Deploy Script (`scripts/deploy_prod.sh`):** Added SSH deployment script for deploying `main` to `/opt/telecom-cdr-noc` on the Dorsa VPS from inside Iran.
+### Changed
+- **CD Pipeline (`.github/workflows/deploy.yml`):** Switched trigger to manual `workflow_dispatch` while Iran datacenter port 22 was blocked externally.
+
+---
+
+## `fix/28-cd-push-over-ssh` — Issue `#28` (PR `#31`)
+- **Date:** `2026-12-10 13:32 +03:30`
+- **Author:** `amin-khademi`
+### Changed
+- **CD Pipeline (`.github/workflows/deploy.yml`):** Updated deployment to sync repository files from the GitHub Actions runner to `/opt/telecom-cdr-noc` over SSH (`tar` over SSH) instead of running `git pull` on the VPS.
+
+---
+
+## `feat/28-grafana-noc-cd` — Issue `#28` (PR `#29`)
+- **Date:** `2026-12-10 01:56 +03:30`
+- **Author:** `amin-khademi`
+### Added
+- **Grafana (`docker-compose.yml`):** Added `grafana/grafana-oss:11.3.0` service bound to `127.0.0.1:3000`, `512m` memory limit, `restart: unless-stopped`, persistent `grafana_data` volume, `/api/health` healthcheck, and `grafana-clickhouse-datasource` plugin support.
+- **Provisioning (`05_api_grafana/grafana/provisioning/`):** Added `dashboards.yml` and `clickhouse.yml.example`.
+- **Environment Template (`.env.example`):** Documented Grafana environment variables.
+- **CD Pipeline (`.github/workflows/deploy.yml`):** Added production deployment workflow for `main`.
+- **Changelog (`CHANGELOG.md`):** Initialized project changelog.
+### Changed
+- **CI Pipeline (`.github/workflows/ci.yml`):** Added `docker compose config -q` validation.
+
+---
+
+## `chore/init-monorepo` — PR `#2`
+- **Date:** `2026-12-05 00:05 +03:30`
+- **Author:** `amin-khademi`
+### Added
+- **Monorepo Structure:** Initialized `01_ingestion`–`05_api_grafana`, `docs`, `k8s`, `scripts`, base `docker-compose.yml` (`noc_net`), `.env.example`, and `.github/workflows/ci.yml`.
