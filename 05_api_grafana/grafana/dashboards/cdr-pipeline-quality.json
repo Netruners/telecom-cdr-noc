@@ -1,0 +1,227 @@
+{
+  "uid": "cdr-pipeline-quality",
+  "title": "Pipeline Quality \u2014 CDR v1.7",
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": true,
+  "timezone": "utc",
+  "time": {
+    "from": "2026-01-01T00:00:00.000Z",
+    "to": "2026-01-01T02:00:00.000Z"
+  },
+  "refresh": "",
+  "tags": [
+    "CDR",
+    "v1.7"
+  ],
+  "templating": {
+    "list": [
+      {
+        "name": "db",
+        "label": "Dataset (fixture = TEST)",
+        "type": "custom",
+        "query": "telecom_dev,telecom_standard,telecom_fixture",
+        "multi": false,
+        "includeAll": false,
+        "current": {
+          "text": "telecom_dev",
+          "value": "telecom_dev",
+          "selected": true
+        },
+        "options": [
+          {
+            "text": "telecom_dev",
+            "value": "telecom_dev",
+            "selected": true
+          },
+          {
+            "text": "telecom_standard",
+            "value": "telecom_standard",
+            "selected": false
+          },
+          {
+            "text": "telecom_fixture",
+            "value": "telecom_fixture",
+            "selected": false
+          }
+        ]
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Pipeline terminal summaries (wall clock)",
+      "type": "table",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "ch-telecom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "ch-telecom"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "SELECT run_id,pipeline_type,status,input_rows,valid_rows,duplicate_rows,rejected_rows,duration_sec,kafka_lag,recorded_at FROM ${db:raw}.pipeline_metrics ORDER BY recorded_at DESC LIMIT 100",
+          "pluginVersion": "4.25.0"
+        }
+      ],
+      "description": "",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "Unknown / no data"
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      }
+    },
+    {
+      "id": 2,
+      "title": "Stream vs Batch raw diff",
+      "type": "table",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "ch-telecom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 9,
+        "w": 24,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "ch-telecom"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "SELECT cell_id,window_start,in_stream,in_batch,toString(stream_values) AS stream_values,toString(batch_values) AS batch_values FROM ${db:raw}.v_reconciliation_diff ORDER BY window_start,cell_id LIMIT 1000",
+          "pluginVersion": "4.25.0"
+        }
+      ],
+      "description": "Full classified before report (watermark/cutoff) is exported to evidence by reconciliation.",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "Unknown / no data"
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      }
+    },
+    {
+      "id": 3,
+      "title": "Final vs Batch difference keys",
+      "type": "stat",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "ch-telecom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 18,
+        "w": 8,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "ch-telecom"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "SELECT count() AS differing_keys FROM ${db:raw}.v_final_diff",
+          "pluginVersion": "4.25.0"
+        }
+      ],
+      "description": "Zero is meaningful only after a validated Final publication; empty vs empty is not acceptance.",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "Unknown / no data"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "orientation": "auto",
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto"
+      }
+    },
+    {
+      "id": 4,
+      "title": "Duplicate metric summaries",
+      "type": "table",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "ch-telecom"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 18,
+        "w": 16,
+        "h": 6
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "ch-telecom"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "SELECT pipeline_type,run_id,count() AS copies FROM ${db:raw}.pipeline_metrics GROUP BY pipeline_type,run_id HAVING copies>1",
+          "pluginVersion": "4.25.0"
+        }
+      ],
+      "description": "",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "Unknown / no data"
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      }
+    }
+  ],
+  "description": "Historical event-time UTC. Fixture is TEST only; Pipeline Quality metrics use wall-clock time and ignore dashboard time."
+}

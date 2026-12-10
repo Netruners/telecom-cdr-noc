@@ -4,6 +4,19 @@ All notable changes to this project are documented in this file in reverse chron
 
 ---
 
+## `feat/30-init-clickhouse-db` — Issue `#30`
+- **Date:** `2026-12-11 01:03 +03:30`
+- **Author:** `Mehrdad Saljoughi` (merge & dev alignment by `amin-khademi`)
+### Added
+- **ClickHouse Storage (`04_storage/`):** Added `04_storage/init.sql` (v1.7 schema across `telecom_dev`, `telecom_standard`, `telecom_fixture` with 8 tables and 7 views per DB), `04_storage/config.xml` (UTC timezone), integration examples, reference manifests, and `04_storage/README.md`.
+- **Grafana Provisioning & Dashboards (`05_api_grafana/`):** Added `clickhouse.yml` datasource (`uid: ch-telecom`), updated `dashboards.yml`, added 3 NOC dashboards (`cdr-noc-live.json`, `cdr-noc-final.json`, `cdr-pipeline-quality.json`), and `api_queries.sql`.
+- **Storage Scripts (`scripts/`):** Added `manage.py` (init/RBAC/reconcile), `ch.py`, `create_env.py`, `generate_sql.py`, `generate_dashboards.py`, `reference.py`, `up.sh`, `health.sh`, and `install-docker.sh`.
+### Changed
+- **Docker Compose & Env (`docker-compose.yml`, `.env.example`):** Added `clickhouse` service on `noc_net` (`127.0.0.1:8123`), wired `grafana` dashboards volume and `depends_on: clickhouse`, preserved `kafka`/`kafka-init`/`producer`/`spark-streaming` and production `noc.netruners.ir` defaults with CI-safe env fallbacks.
+- **Gitignore (`.gitignore`):** Added local storage artifact patterns alongside `.obsidian/`.
+
+---
+
 ## `feat/kafka-spark-streaming` — Issue `#41`
 - **Date:** `2026-12-11 00:09 +03:30`
 - **Author:** `nikan` (review & alignment fixes by `amin-khademi`)

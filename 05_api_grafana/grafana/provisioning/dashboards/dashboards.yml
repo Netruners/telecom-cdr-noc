@@ -1,13 +1,10 @@
 apiVersion: 1
-
 providers:
-  - name: "NetRuners NOC"
-    orgId: 1
-    folder: "Telecom CDR NOC"
+  - name: Telecom NOC
+    folder: Telecom NOC
     type: file
-    disableDeletion: false
+    disableDeletion: true
+    allowUiUpdates: false
     updateIntervalSeconds: 30
-    allowUiUpdates: true
     options:
-      path: /etc/grafana/provisioning/dashboards
-      foldersFromFilesStructure: false
+      path: /var/lib/grafana/dashboards

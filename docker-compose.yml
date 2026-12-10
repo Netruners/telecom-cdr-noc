@@ -1,8 +1,10 @@
 networks:
   noc_net:
+    name: noc_net
     driver: bridge
 
 volumes:
+  clickhouse_data:
   grafana_data:
   kafka_data:
   spark_checkpoints:
@@ -10,16 +12,46 @@ volumes:
   parquet_output:
 
 services:
+  # ClickHouse OLAP Storage (04_storage)
+  clickhouse:
+    image: ${CLICKHOUSE_IMAGE:-clickhouse/clickhouse-server:26.8}
+    container_name: cdr-clickhouse
+    restart: unless-stopped
+    networks:
+      - noc_net
+    ports:
+      - "127.0.0.1:${CH_HOST_PORT:-8123}:8123"
+    cpus: ${CH_CPUS:-2}
+    mem_limit: ${CH_RAM:-2g}
+    ulimits:
+      nofile:
+        soft: 262144
+        hard: 262144
+    environment:
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER:-noc_admin}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-change_me_in_env}
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
+      TZ: UTC
+    volumes:
+      - clickhouse_data:/var/lib/clickhouse
+      - ./04_storage/config.xml:/etc/clickhouse-server/config.d/cdr.xml:ro
+    healthcheck:
+      test: ["CMD-SHELL", "clickhouse-client --user \"$$CLICKHOUSE_USER\" --password \"$$CLICKHOUSE_PASSWORD\" --query \"SELECT 1\" >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 30s
+
   # Grafana NOC Dashboard (05_api_grafana)
   grafana:
-    image: grafana/grafana-oss:11.3.0
+    image: ${GRAFANA_IMAGE:-grafana/grafana-oss:11.3.0}
     container_name: cdr-grafana
     restart: unless-stopped
     networks:
       - noc_net
     ports:
-      - "127.0.0.1:3000:3000"
-    mem_limit: 512m
+      - "127.0.0.1:${GRAFANA_HOST_PORT:-3000}:3000"
+    mem_limit: ${GRAFANA_RAM:-512m}
     environment:
       GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-change_me_in_env}
@@ -28,15 +60,21 @@ services:
       GF_USERS_ALLOW_SIGN_UP: "false"
       GF_SERVER_ENABLE_GZIP: "true"
       GF_INSTALL_PLUGINS: ${GRAFANA_INSTALL_PLUGINS:-grafana-clickhouse-datasource}
+      GRAFANA_CH_PASSWORD: ${GRAFANA_CH_PASSWORD:-change_me_in_env}
+      TZ: UTC
     volumes:
       - grafana_data:/var/lib/grafana
       - ./05_api_grafana/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./05_api_grafana/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on:
+      clickhouse:
+        condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:3000/api/health || exit 1"]
+      test: ["CMD-SHELL", "(command -v curl >/dev/null && curl -fsS http://127.0.0.1:3000/api/health >/dev/null) || wget -q --spider http://127.0.0.1:3000/api/health || exit 1"]
       interval: 15s
       timeout: 5s
       retries: 5
-      start_period: 20s
+      start_period: 30s
 
   # Single-node Kafka KRaft (01_ingestion)
   kafka:
@@ -138,8 +176,8 @@ services:
       DATASET: ${DATASET_SCALE:-dev}
       CLICKHOUSE_HOST: ${CLICKHOUSE_HOST:-clickhouse}
       CLICKHOUSE_PORT: ${CLICKHOUSE_PORT:-8123}
-      CLICKHOUSE_USER: ${CLICKHOUSE_USER:-default}
-      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-}
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER:-noc_admin}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-change_me_in_env}
       CLICKHOUSE_DATABASE: ${CLICKHOUSE_DATABASE:-telecom_dev}
     volumes:
       - spark_checkpoints:/data/checkpoints
@@ -159,6 +197,5 @@ services:
       start_period: 60s
 
 # Remaining services will be added via feature PRs:
-# - clickhouse (04_storage / #30)
 # - batch_reconcile (03_batch_reconcile / #13)
 # - api (05_api_grafana)
