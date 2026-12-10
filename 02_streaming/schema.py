@@ -9,14 +9,14 @@ from pyspark.sql.types import (
 )
 
 
-# Raw CDR schema from Kafka (string value)
+# Raw CDR schema from Kafka (string value; nullable=True so missing fields are caught by validation)
 CDR_RAW_SCHEMA = StructType([
-    StructField("event_id", StringType(), False),
+    StructField("event_id", StringType(), True),
     StructField("subscriber_id", StringType(), True),
-    StructField("cell_id", StringType(), False),
-    StructField("start_ts", StringType(), False),
-    StructField("end_ts", StringType(), False),
-    StructField("outcome", StringType(), False),
+    StructField("cell_id", StringType(), True),
+    StructField("start_ts", StringType(), True),
+    StructField("end_ts", StringType(), True),
+    StructField("outcome", StringType(), True),
     StructField("schema_version", IntegerType(), True),
 ])
 
