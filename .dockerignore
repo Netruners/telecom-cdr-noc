@@ -1,0 +1,56 @@
+# Git
+.git
+.gitignore
+
+# Environment
+.env
+.env.local
+.env.*.local
+
+# Data files
+*.gz
+*.parquet
+data/
+dev/
+standard/
+generated_*/
+
+# Checkpoints and quarantine
+checkpoints/
+quarantine/
+spark_checkpoints/
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache/
+.coverage
+htmlcov/
+.mypy_cache/
+*.egg-info/
+dist/
+build/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Logs
+*.log
+logs/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Documentation
+docs/*.md
+README.md
+README.fa.md
+
+# Scripts (not needed in images except where explicitly copied)
+scripts/*.sh
