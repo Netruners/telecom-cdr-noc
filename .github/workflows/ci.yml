@@ -1,0 +1,37 @@
+name: CI Pipeline
+
+on:
+  pull_request:
+    branches: [ dev, main ]
+  push:
+    branches: [ dev, main ]
+
+jobs:
+  repo-hygiene-and-lint:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check no large data files or .env committed
+        run: |
+          if find . -maxdepth 4 \( -name "*.gz" -o -name "*.parquet" -o -name ".env" \) | grep -q .; then
+            echo "ERROR: Large data files or .env detected in repository!"
+            exit 1
+          fi
+          echo "Repository hygiene check passed."
+
+      - name: Set up Python 3.10
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+
+      - name: Validate Python syntax
+        run: |
+          python -m compileall -q .
+          echo "Python syntax check passed."
+
+      - name: Validate Docker Compose configuration
+        run: |
+          docker compose config -q
+          echo "Docker Compose validation passed."

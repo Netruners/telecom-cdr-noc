@@ -1,0 +1,40 @@
+networks:
+  noc_net:
+    driver: bridge
+
+volumes:
+  grafana_data:
+
+services:
+  grafana:
+    image: grafana/grafana-oss:11.3.0
+    container_name: cdr-grafana
+    restart: unless-stopped
+    networks:
+      - noc_net
+    ports:
+      - "127.0.0.1:3000:3000"
+    mem_limit: 512m
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-change_me_in_env}
+      GF_SERVER_DOMAIN: ${GRAFANA_DOMAIN:-noc.netruners.ir}
+      GF_SERVER_ROOT_URL: ${GRAFANA_ROOT_URL:-https://noc.netruners.ir}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_SERVER_ENABLE_GZIP: "true"
+      GF_INSTALL_PLUGINS: ${GRAFANA_INSTALL_PLUGINS:-grafana-clickhouse-datasource}
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./05_api_grafana/grafana/provisioning:/etc/grafana/provisioning:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:3000/api/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+# Remaining services will be added via feature PRs:
+# - kafka (01_ingestion)
+# - spark (02_streaming / 03_batch_reconcile)
+# - clickhouse (04_storage)
+# - api (05_api_grafana)
