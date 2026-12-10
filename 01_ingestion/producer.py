@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """
 Kafka Producer for CDR data.
-Streams cdr.jsonl.gz line by line to Kafka topic with cell_id as key.
+Streams cdr.jsonl.gz (or plain .jsonl) line by line to Kafka topic with cell_id as key.
+Invalid JSON / missing cell_id lines are still forwarded so Spark Streaming can quarantine them.
 """
 
 import argparse
@@ -20,8 +21,9 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-# Global for graceful shutdown
+# Global state for graceful shutdown and delivery tracking
 running = True
+delivery_errors = 0
 
 
 def signal_handler(signum, frame):
@@ -31,16 +33,40 @@ def signal_handler(signum, frame):
 
 
 def delivery_callback(err, msg):
+    global delivery_errors
     if err:
+        delivery_errors += 1
         logger.error("Message delivery failed: %s", err)
     else:
         logger.debug("Delivered to %s [%d] @ %d",
                      msg.topic(), msg.partition(), msg.offset())
 
 
+def open_input_file(path: str):
+    """Open either gzip-compressed (.gz) or plain UTF-8 text JSONL file."""
+    if path.endswith('.gz'):
+        return gzip.open(path, 'rt', encoding='utf-8')
+    return open(path, 'rt', encoding='utf-8')
+
+
+def produce_with_backpressure(producer: Producer, topic: str, key: bytes, value: bytes):
+    """Produce a message, polling on BufferError instead of dropping records."""
+    while True:
+        try:
+            producer.produce(
+                topic,
+                key=key,
+                value=value,
+                callback=delivery_callback,
+            )
+            return
+        except BufferError:
+            producer.poll(0.5)
+
+
 def main():
     parser = argparse.ArgumentParser(description='Stream CDR JSONL to Kafka')
-    parser.add_argument('--file', required=True, help='Path to cdr.jsonl.gz file')
+    parser.add_argument('--file', required=True, help='Path to cdr.jsonl.gz or .jsonl file')
     parser.add_argument('--topic', default=os.getenv('KAFKA_TOPIC', 'telecom.cdr.raw'),
                         help='Kafka topic name')
     parser.add_argument('--bootstrap-servers', default=os.getenv('KAFKA_BOOTSTRAP_SERVERS', 'kafka:9092'),
@@ -70,18 +96,16 @@ def main():
     producer = Producer(conf)
     logger.info("Producer configured: bootstrap=%s, topic=%s", args.bootstrap_servers, args.topic)
 
-    # Verify file exists
     if not os.path.exists(args.file):
         logger.error("File not found: %s", args.file)
         sys.exit(1)
 
     sent = 0
     start_time = time.time()
-    last_log_time = start_time
     interval = 1.0 / args.rate if args.rate > 0 else 0
 
     try:
-        with gzip.open(args.file, 'rt', encoding='utf-8') as f:
+        with open_input_file(args.file) as f:
             for line in f:
                 if not running:
                     break
@@ -93,58 +117,55 @@ def main():
                 if not line:
                     continue
 
+                # Extract cell_id as partition key; forward invalid lines with fallback key
+                # so downstream Spark Streaming quarantine captures them.
+                key_str = "__invalid__"
                 try:
                     record = json.loads(line)
-                    cell_id = record.get('cell_id', '')
-                    if not cell_id:
-                        logger.warning("Record missing cell_id, skipping: %s", line[:100])
-                        continue
+                    if isinstance(record, dict):
+                        cell_id = record.get('cell_id')
+                        if cell_id is not None and str(cell_id).strip():
+                            key_str = str(cell_id).strip()
+                except json.JSONDecodeError:
+                    logger.debug("Forwarding malformed JSON line to Kafka for Spark quarantine")
 
-                    # Produce with cell_id as key for partitioning
-                    producer.produce(
-                        args.topic,
-                        key=cell_id.encode('utf-8'),
-                        value=line.encode('utf-8'),
-                        callback=delivery_callback
-                    )
-                    sent += 1
+                produce_with_backpressure(
+                    producer,
+                    args.topic,
+                    key=key_str.encode('utf-8'),
+                    value=line.encode('utf-8'),
+                )
+                sent += 1
 
-                    # Rate limiting
-                    if interval > 0:
-                        elapsed = time.time() - start_time
-                        expected = sent * interval
-                        if expected > elapsed:
-                            time.sleep(expected - elapsed)
+                if interval > 0:
+                    elapsed = time.time() - start_time
+                    expected = sent * interval
+                    if expected > elapsed:
+                        time.sleep(expected - elapsed)
 
-                    # Poll for delivery callbacks
-                    producer.poll(0)
+                producer.poll(0)
 
-                    # Progress log every 10000 records
-                    if sent % 10000 == 0:
-                        now = time.time()
-                        rate = sent / (now - start_time) if now > start_time else 0
-                        logger.info("Sent %d records (%.1f rec/s)", sent, rate)
-
-                except json.JSONDecodeError as e:
-                    logger.warning("Invalid JSON, skipping: %s", e)
-                except Exception as e:
-                    logger.error("Error producing record: %s", e)
+                if sent % 10000 == 0:
+                    now = time.time()
+                    rate = sent / (now - start_time) if now > start_time else 0
+                    logger.info("Sent %d records (%.1f rec/s)", sent, rate)
 
     except KeyboardInterrupt:
         logger.info("Interrupted by user")
     except Exception as e:
-        logger.error("Error reading file: %s", e)
+        logger.error("Error reading or producing file: %s", e)
         sys.exit(1)
     finally:
-        # Flush remaining messages
         logger.info("Flushing producer...")
         remaining = producer.flush(timeout=30)
-        if remaining:
-            logger.warning("%d messages not delivered", remaining)
-
         elapsed = time.time() - start_time
         rate = sent / elapsed if elapsed > 0 else 0
         logger.info("Done. Sent %d records in %.1fs (%.1f rec/s)", sent, elapsed, rate)
+
+        if remaining or delivery_errors:
+            logger.error("Delivery incomplete: %d remaining in queue, %d delivery errors",
+                         remaining, delivery_errors)
+            sys.exit(1)
 
 
 if __name__ == '__main__':
