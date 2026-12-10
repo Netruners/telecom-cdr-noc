@@ -244,3 +244,16 @@ standard/
 venv/
 __pycache__/
 *.pyc
+
+# Storage v1.7 local artifacts
+/raw/
+/evidence/
+/backups/
+/checkpoints/
+.env.tmp-*
+*.native
+*.rar
+
+# Local-only Storage development files: use .git/info/exclude for exact test paths if needed.
+/quarantine/
+*.zip

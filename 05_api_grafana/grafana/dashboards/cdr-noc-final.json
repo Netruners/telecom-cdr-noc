@@ -1,0 +1,477 @@
+{
+  "uid": "cdr-noc-final",
+  "title": "NOC Final \u2014 CDR v1.7",
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": true,
+  "timezone": "utc",
+  "time": {
+    "from": "2026-01-01T00:00:00.000Z",
+    "to": "2026-01-01T02:00:00.000Z"
+  },
+  "refresh": "",
+  "tags": [
+    "CDR",
+    "v1.7"
+  ],
+  "templating": {
+    "list": [
+      {
+        "name": "db",
+        "label": "Dataset (fixture = TEST)",
+        "type": "custom",
+        "query": "telecom_dev,telecom_standard,telecom_fixture",
+        "multi": false,
+        "includeAll": false,
+        "current": {
+          "text": "telecom_dev",
+          "value": "telecom_dev",
+          "selected": true
+        },
+        "options": [
+          {
+            "text": "telecom_dev",
+            "value": "telecom_dev",
+            "selected": true
+          },
+          {
+            "text": "telecom_standard",
+            "value": "telecom_standard",
+            "selected": false
+          },
+          {
+            "text": "telecom_fixture",
+            "value": "telecom_fixture",
+            "selected": false
+          }
+        ]
+      },
+      {
+        "name": "region",
+        "label": "Region",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-clickhouse-datasource",
+          "uid": "ch-telecom"
+        },
+        "query": "SELECT DISTINCT region_id FROM ${db:raw}.dim_cells ORDER BY region_id",
+        "definition": "SELECT DISTINCT region_id FROM ${db:raw}.dim_cells ORDER BY region_id",
+        "refresh": 1,
+        "multi": true,
+        "includeAll": true,
+        "allValue": null,
+        "current": {
+          "selected": true,
+          "text": "All",
+          "value": "$__all"
+        },
+        "options": [],
+        "sort": 1
+      },
+      {
+        "name": "cell",
+        "label": "Cell",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-clickhouse-datasource",
+          "uid": "ch-telecom"
+        },
+        "query": "SELECT DISTINCT cell_id FROM ${db:raw}.dim_cells WHERE region_id IN (${region:sqlstring}) ORDER BY cell_id",
+        "definition": "SELECT DISTINCT cell_id FROM ${db:raw}.dim_cells WHERE region_id IN (${region:sqlstring}) ORDER BY cell_id",
+        "refresh": 1,
+        "multi": true,
+        "includeAll": true,
+        "allValue": null,
+        "current": {
+          "selected": true,
+          "text": "All",
+          "value": "$__all"
+        },
+        "options": [],
+        "sort": 1
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Total call attempts",
+      "type": "stat",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "ch-telecom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 8,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "ch-telecom"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "SELECT sum(total_attempts) AS attempts FROM ${db:raw}.v_kpi_final WHERE $__timeFilter(window_start) AND region_id IN (${region:sqlstring}) AND cell_id IN (${cell:sqlstring})",
+          "pluginVersion": "4.25.0"
+        }
+      ],
+      "description": "",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "Unknown / no data"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "orientation": "auto",
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto"
+      }
+    },
+    {
+      "id": 2,
+      "title": "Weighted drop rate",
+      "type": "stat",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "ch-telecom"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 0,
+        "w": 8,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "ch-telecom"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "SELECT 100.0*sum(dropped_cnt)/nullIf(sum(established_cnt),0) AS drop_pct FROM ${db:raw}.v_kpi_final WHERE $__timeFilter(window_start) AND region_id IN (${region:sqlstring}) AND cell_id IN (${cell:sqlstring})",
+          "pluginVersion": "4.25.0"
+        }
+      ],
+      "description": "",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "noValue": "Unknown / no data"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "orientation": "auto",
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto"
+      }
+    },
+    {
+      "id": 3,
+      "title": "Weighted fail rate",
+      "type": "stat",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "ch-telecom"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 0,
+        "w": 8,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "ch-telecom"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "SELECT 100.0*sum(failed_cnt)/nullIf(sum(total_attempts),0) AS fail_pct FROM ${db:raw}.v_kpi_final WHERE $__timeFilter(window_start) AND region_id IN (${region:sqlstring}) AND cell_id IN (${cell:sqlstring})",
+          "pluginVersion": "4.25.0"
+        }
+      ],
+      "description": "",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "noValue": "Unknown / no data"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "orientation": "auto",
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto"
+      }
+    },
+    {
+      "id": 4,
+      "title": "Call volume per minute",
+      "type": "timeseries",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "ch-telecom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 4,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "ch-telecom"
+          },
+          "editorType": "sql",
+          "queryType": "timeseries",
+          "format": 0,
+          "rawSql": "SELECT window_start AS time,sum(completed_cnt) AS completed,sum(dropped_cnt) AS dropped,sum(failed_cnt) AS failed FROM ${db:raw}.v_kpi_final WHERE $__timeFilter(window_start) AND region_id IN (${region:sqlstring}) AND cell_id IN (${cell:sqlstring}) GROUP BY time ORDER BY time",
+          "pluginVersion": "4.25.0"
+        }
+      ],
+      "description": "",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "Unknown / no data",
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "fillOpacity": 8,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 5,
+      "title": "Network drop / fail rates",
+      "type": "timeseries",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "ch-telecom"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 4,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "ch-telecom"
+          },
+          "editorType": "sql",
+          "queryType": "timeseries",
+          "format": 0,
+          "rawSql": "SELECT window_start AS time,100.0*sum(dropped_cnt)/nullIf(sum(established_cnt),0) AS drop_pct,100.0*sum(failed_cnt)/nullIf(sum(total_attempts),0) AS fail_pct FROM ${db:raw}.v_kpi_final WHERE $__timeFilter(window_start) AND region_id IN (${region:sqlstring}) AND cell_id IN (${cell:sqlstring}) GROUP BY time ORDER BY time",
+          "pluginVersion": "4.25.0"
+        }
+      ],
+      "description": "",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "noValue": "Unknown / no data",
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "fillOpacity": 8,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 6,
+      "title": "Weighted region KPIs",
+      "type": "table",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "ch-telecom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 12,
+        "w": 12,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "ch-telecom"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "SELECT region_id,sum(total_attempts) AS attempts,100.0*sum(dropped_cnt)/nullIf(sum(established_cnt),0) AS drop_pct,100.0*sum(failed_cnt)/nullIf(sum(total_attempts),0) AS fail_pct FROM ${db:raw}.v_kpi_final WHERE $__timeFilter(window_start) AND region_id IN (${region:sqlstring}) AND cell_id IN (${cell:sqlstring}) GROUP BY region_id ORDER BY region_id",
+          "pluginVersion": "4.25.0"
+        }
+      ],
+      "description": "",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "Unknown / no data"
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      }
+    },
+    {
+      "id": 7,
+      "title": "Historical incident windows",
+      "type": "table",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "ch-telecom"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 12,
+        "w": 12,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "ch-telecom"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "SELECT cell_id,region_id,window_start,run_start,run_windows,drop_rate,established_cnt FROM ${db:raw}.v_alert_history WHERE $__timeFilter(window_start) AND region_id IN (${region:sqlstring}) AND cell_id IN (${cell:sqlstring}) ORDER BY window_start,cell_id",
+          "pluginVersion": "4.25.0"
+        }
+      ],
+      "description": "Every qualified minute of a run of at least two consecutive minutes, including the first.",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "Unknown / no data"
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      }
+    },
+    {
+      "id": 8,
+      "title": "Final source",
+      "type": "table",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "ch-telecom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 19,
+        "w": 24,
+        "h": 5
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "ch-telecom"
+          },
+          "editorType": "sql",
+          "queryType": "table",
+          "format": 1,
+          "rawSql": "SELECT source,count() AS windows,sum(total_attempts) AS attempts FROM ${db:raw}.v_kpi_final WHERE $__timeFilter(window_start) AND region_id IN (${region:sqlstring}) AND cell_id IN (${cell:sqlstring}) GROUP BY source",
+          "pluginVersion": "4.25.0"
+        }
+      ],
+      "description": "",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "Unknown / no data"
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      }
+    }
+  ],
+  "description": "Historical event-time UTC. Fixture is TEST only; Pipeline Quality metrics use wall-clock time and ignore dashboard time."
+}

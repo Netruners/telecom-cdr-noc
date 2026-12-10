@@ -1,0 +1,24 @@
+# Merge this snippet into the TEAM's Spark compose; not a standalone Compose file.
+# Give driver AND every executor/worker the external network. If using local[*], driver is enough.
+services:
+  spark-stream:
+    networks: [noc_net]
+    environment:
+      CH_HTTP_URL: http://clickhouse:8123
+      CH_USER: stream_writer
+      CH_PASSWORD: ${STREAM_CH_PASSWORD:?set in team's ignored env}
+      CDR_DB: telecom_dev
+      CDR_RUN_ID: dev-stream-001
+      CDR_CHECKPOINT: /checkpoints/dev-stream-001
+    volumes:
+      - ./checkpoints:/checkpoints
+  spark-batch:
+    networks: [noc_net]
+    environment:
+      CH_HTTP_URL: http://clickhouse:8123
+      CH_USER: batch_writer
+      CH_PASSWORD: ${BATCH_CH_PASSWORD:?set in team's ignored env}
+networks:
+  noc_net:
+    name: noc_net
+    external: true

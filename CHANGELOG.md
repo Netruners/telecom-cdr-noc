@@ -14,3 +14,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 - **CI Pipeline:** Extended `.github/workflows/ci.yml` to validate `docker compose config -q`.
+
+### Storage integration handoff (v1.7.1)
+- Add ClickHouse event-level schema, owner scripts, data contracts, and provisioned Grafana dashboards.
+- Retain the tested Grafana curl healthcheck and image settings (13.3.1-ubuntu, plugin 4.25.0); coordinate shared versions with Infra.
+- Exclude private development tests, mocks and Spark processing adapters from the handoff; keep external team jobs independent.
+- Preserve v1.7 database engines and operational publication checks.
