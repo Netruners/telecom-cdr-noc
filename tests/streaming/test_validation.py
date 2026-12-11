@@ -10,14 +10,14 @@ import pytest
 from pyspark.sql import SparkSession
 from pyspark.sql import functions as F
 
-from job import (
+from streaming.job import (
     PipelineStatsListener,
     add_window_start,
     deduplicate,
     parse_and_validate,
     read_cell_inventory,
 )
-from schema import CDR_CLEAN_STREAM_COLS
+from streaming.schema import CDR_CLEAN_STREAM_COLS
 
 
 @pytest.fixture(scope="session")

@@ -9,7 +9,7 @@ from pyspark.sql import SparkSession
 from batch import orchestrator as runner
 from batch.quality_report import InventoryQualityStats
 from batch.quarantine_storage import QuarantineWriteResult
-from tests.test_failure_quality_report import make_metadata
+from tests.batch.test_failure_quality_report import make_metadata
 
 
 @pytest.fixture

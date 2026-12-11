@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
 
-from app import app, get_ch_client
+from api.app import app, get_ch_client
 
 
 class FakeClickHouseClient:

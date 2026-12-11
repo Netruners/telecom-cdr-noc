@@ -7,7 +7,7 @@ from batch.quality_reporting import (
     FailureReportResult,
     build_and_write_failure_report,
 )
-from tests.test_failure_quality_report import (
+from tests.batch.test_failure_quality_report import (
     make_metadata,
     make_inventory,
     make_failure,

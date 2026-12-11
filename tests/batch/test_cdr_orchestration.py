@@ -6,8 +6,8 @@ import pytest
 from batch import orchestrator as runner
 from batch.deduplication import DeduplicationResult
 from batch.quality_report import InventoryQualityStats
-from tests.test_failure_quality_report import make_metadata
-from tests.test_inventory_orchestration import setup_gate, spark
+from tests.batch.test_failure_quality_report import make_metadata
+from tests.batch.test_inventory_orchestration import setup_gate, spark
 
 
 @pytest.fixture

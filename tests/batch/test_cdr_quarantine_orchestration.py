@@ -10,9 +10,9 @@ from batch.quality_report import (
 )
 from batch.quality_reporting import build_and_write_failure_report
 from batch.quarantine_storage import QuarantineWriteResult
-from tests.test_failure_quality_report import make_metadata, make_failure
-from tests.test_inventory_orchestration import setup_gate, spark
-from tests.test_cdr_orchestration import setup_cdr
+from tests.batch.test_failure_quality_report import make_metadata, make_failure
+from tests.batch.test_inventory_orchestration import setup_gate, spark
+from tests.batch.test_cdr_orchestration import setup_cdr
 
 
 @pytest.fixture

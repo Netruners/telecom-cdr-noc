@@ -10,10 +10,10 @@ from batch import quality_reporting as reporting
 from batch.quality_metrics import BatchQualityStats
 from batch.quality_report import CDRQualityStats, InventoryQualityStats
 from batch.quarantine_storage import QuarantineWriteResult
-from tests.test_failure_quality_report import make_metadata
-from tests.test_inventory_orchestration import setup_gate, spark
-from tests.test_cdr_orchestration import setup_cdr
-from tests.test_cdr_quarantine_orchestration import setup_quarantine
+from tests.batch.test_failure_quality_report import make_metadata
+from tests.batch.test_inventory_orchestration import setup_gate, spark
+from tests.batch.test_cdr_orchestration import setup_cdr
+from tests.batch.test_cdr_quarantine_orchestration import setup_quarantine
 
 
 @pytest.fixture
