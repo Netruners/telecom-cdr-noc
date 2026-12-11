@@ -258,3 +258,12 @@ __pycache__/
 
 # Obsidian local workspace
 .obsidian/
+
+# Batch & HDFS local runtime outputs (03_batch_reconcile)
+03_batch_reconcile/runtime/
+03_batch_reconcile/reports/
+03_batch_reconcile/hdfs_lab/
+03_batch_reconcile/jars/
+spark-warehouse/
+metastore_db/
+derby.log

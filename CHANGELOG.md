@@ -4,6 +4,16 @@ All notable changes to this project are documented in this file in reverse chron
 
 ---
 
+## `test/48-e2e-compose-verify` — Issue `#48`
+- **Date:** `2026-12-12 01:32 +03:30`
+- **Author:** `amin-khademi` & `Amir Masoudi`
+### Added & Changed
+- **Batch & HDFS Compose Integration (`docker-compose.yml`, `03_batch_reconcile/`):** Added `batch` service (`profiles: ["batch"]`) to root `docker-compose.yml` on `noc_net` (`batch_writer`), integrated Amir's HDFS cluster compose (`compose.hdfs.yml`, `hdfs/`, `config/hadoop/`), updated `compose.batch.yml`, and verified Acceptance Test 5 (`Kill + Replay` from `earliest`: `10000` deduped rows in `cdr_clean_stream FINAL`, `400` windows, `10000` attempts — zero double-counting).
+- **Monorepo Standardization (`01_ingestion/`, `02_streaming/`, `03_batch_reconcile/`, `04_storage/`, `05_api_grafana/`):** Packaged services uniformly (`ingestion/`, `streaming/`, `batch/`, `api/`), added `02_streaming/requirements.txt`, standardized English `README.md` across all 5 services, and added `.github/CODEOWNERS`.
+- **Unified `tests/`, `scripts/`, `docs/`, and Root Config:** Consolidated all unit tests into `tests/{streaming,batch,api}/` (`230 passed`), categorized all scripts into `scripts/{storage,infra,batch,hdfs}/` (removed obsolete `deploy_prod.sh`), centralized cross-service docs under `docs/{contracts,deployment}/`, unified `.env.example`/`.gitignore`, and updated `Makefile` and `.github/workflows/ci.yml`.
+
+---
+
 ## `feat/47-fastapi-rest-service` — Issue `#47`
 - **Date:** `2026-12-12 00:13 +03:30`
 - **Author:** `amin-khademi` & `nikanmafaheri`
