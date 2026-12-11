@@ -4,6 +4,15 @@ All notable changes to this project are documented in this file in reverse chron
 
 ---
 
+## `feat/47-fastapi-rest-service` — Issue `#47`
+- **Date:** `2026-12-12 00:13 +03:30`
+- **Author:** `amin-khademi` & `nikanmafaheri`
+### Added
+- **FastAPI REST Service (`05_api_grafana/`):** Added `app.py`, `requirements.txt`, and non-root `Dockerfile` with `HEALTHCHECK` exposing `GET /health`, `GET /api/v1/kpis` (`region_id`, `cell_id`, `start`, `end`, `dataset`, `view`, `limit`), `GET /api/v1/alerts` (`v_active_alerts` & `v_alert_history`), and `GET /api/v1/pipeline-metrics` (`pipeline_metrics` & `v_alert_run_state`) with strict dataset/type allowlists and parameterized ClickHouse queries.
+- **Compose & CI Integration (`docker-compose.yml`, `.github/workflows/ci.yml`):** Added `api` service (`127.0.0.1:8000:8000`) on `noc_net` using read-only `grafana_reader` (`depends_on: clickhouse` healthy) and added `05_api_grafana/tests/test_api.py` (5 unit tests) to CI `pytest`.
+
+---
+
 ## `fix/46-streaming-clickhouse-v17` — Issue `#46`
 - **Date:** `2026-12-11 23:45 +03:30`
 - **Author:** `amin-khademi` & `nikanmafaheri`
