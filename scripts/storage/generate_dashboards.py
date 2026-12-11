@@ -1,7 +1,7 @@
 """Generate three provisioned dashboards; raw SQL remains visible and editable in source."""
 import json
 from pathlib import Path
-ROOT=Path(__file__).resolve().parents[1]
+ROOT=Path(__file__).resolve().parents[2]
 DS={'type':'grafana-clickhouse-datasource','uid':'ch-telecom'}
 DB='${db:raw}'
 FILT='WHERE $__timeFilter(window_start) AND region_id IN (${region:sqlstring}) AND cell_id IN (${cell:sqlstring})'

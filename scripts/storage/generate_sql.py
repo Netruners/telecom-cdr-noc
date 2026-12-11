@@ -1,6 +1,6 @@
 """Generate identical isolated schemas from one source; no database connection."""
 from pathlib import Path
-ROOT=Path(__file__).resolve().parents[1]
+ROOT=Path(__file__).resolve().parents[2]
 DATASETS=('dev','standard','fixture')
 TABLES={'dim_cells':'MergeTree','cdr_clean_stream':'ReplacingMergeTree','cdr_clean_batch_stage':'MergeTree','kpi_cell_minute_batch':'MergeTree','kpi_cell_minute_batch_stage':'MergeTree','kpi_cell_minute_final':'MergeTree','pipeline_metrics':'MergeTree','stream_progress':'MergeTree'}
 VIEWS=('v_alert_run_state','v_kpi_stream','v_kpi_final','v_reconciliation_diff','v_final_diff','v_active_alerts','v_alert_history')

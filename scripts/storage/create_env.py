@@ -1,7 +1,7 @@
 """Create or extend the shared .env, preserving existing real settings and secrets."""
 from pathlib import Path
 import os, secrets, tempfile
-root=Path(__file__).resolve().parents[1]
+root=Path(__file__).resolve().parents[2]
 p=root/'.env'
 if p.is_symlink(): raise RuntimeError('Refusing symlink .env')
 lines=p.read_text().splitlines() if p.exists() else []

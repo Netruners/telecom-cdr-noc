@@ -1,7 +1,7 @@
 """Tiny ClickHouse HTTP client; Python stdlib only. No secret in URL or SQL logs."""
 from pathlib import Path
 import json, os, urllib.request, urllib.parse, urllib.error
-ROOT=Path(__file__).resolve().parents[1]
+ROOT=Path(__file__).resolve().parents[2]
 
 def settings():
     p=ROOT/'.env'

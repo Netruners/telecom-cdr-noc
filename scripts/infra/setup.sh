@@ -3,8 +3,8 @@ set -euo pipefail
 
 echo "=== NetRuners Telecom CDR NOC - Environment Setup ==="
 
-cd "$(dirname "$0")/.."
-python3 scripts/create_env.py
+cd "$(dirname "$0")/../.."
+python3 scripts/storage/create_env.py
 
 if ! command -v docker >/dev/null 2>&1; then
     echo "ERROR: Docker is not installed." >&2

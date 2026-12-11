@@ -20,7 +20,7 @@ from pyspark.sql import functions as F
 from batch.cli import _create_spark, verify_snapshot
 from batch.quarantine import QUARANTINE_COLUMNS
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2] / "03_batch_reconcile"
 EVIDENCE = ROOT / "reports/phase2-evidence-final"
 DEV_RUN = "phase2-dev-acceptance-20261209-final"
 FIXTURE_RUN = "phase2-fixture-acceptance-20261209-final"
