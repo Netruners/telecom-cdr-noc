@@ -4,6 +4,16 @@ All notable changes to this project are documented in this file in reverse chron
 
 ---
 
+## `feat/13-spark-batch-processing` — Issue `#13`
+- **Date:** `2026-12-11 14:38 +03:30`
+- **Author:** `Amir Masoudi` (dev sync & review by `amin-khademi`)
+### Added
+- **Spark Batch Pipeline (`03_batch_reconcile/`):** Added validated Spark Batch ingestion, timestamp normalization, quarantine storage, deduplication, profiling, Silver Parquet publication, and reference validation (`batch/`).
+- **ClickHouse v1.7 Integration (`03_batch_reconcile/`):** Added `clickhouse_sink.py` and `integration.py` writing 9-column clean events to `cdr_clean_batch_stage` for ClickHouse aggregation and reconciliation.
+- **HDFS Lab & Containerization:** Added `03_batch_reconcile/Dockerfile`, `compose.batch.yml` (connected to `noc_net`), HDFS analysis scripts (`scripts/analyze_silver_hdfs.py`, `run_silver_hdfs_lab.sh`), acceptance verifiers, docs, and unit tests (`tests/`).
+
+---
+
 ## `feat/30-init-clickhouse-db` — Issue `#30`
 - **Date:** `2026-12-11 01:03 +03:30`
 - **Author:** `Mehrdad Saljoughi` (merge & dev alignment by `amin-khademi`)
