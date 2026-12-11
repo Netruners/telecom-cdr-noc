@@ -12,11 +12,11 @@ RUN pip install --no-cache-dir -r /app/requirements.txt
 RUN useradd -m -u 1000 appuser && chown -R appuser:appuser /app
 USER appuser
 
-COPY app.py /app/app.py
+COPY api/ /app/api/
 
 EXPOSE 8000
 
 HEALTHCHECK --interval=15s --timeout=5s --retries=5 --start-period=15s \
     CMD curl -fsS http://127.0.0.1:8000/health || exit 1
 
-CMD ["uvicorn", "app:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["uvicorn", "api.app:app", "--host", "0.0.0.0", "--port", "8000"]

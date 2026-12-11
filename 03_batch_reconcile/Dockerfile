@@ -62,7 +62,6 @@ RUN mkdir -p /opt/cdr-batch/jars && \
 
 # 5. Copy application source
 COPY --chown=app:app batch/ ./batch/
-COPY --chown=app:app scripts/ ./scripts/
 
 # 6. Prepare runtime directories
 RUN mkdir -p \

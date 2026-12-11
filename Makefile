@@ -1,36 +1,36 @@
 # Telecom CDR NOC Pipeline - Makefile
 # Usage: make <target>
 
-.PHONY: up down build produce produce-slow logs logs-all replay test test-cov status clean
+.PHONY: up up-streaming down build produce produce-slow logs logs-all replay test status clean
 
 DATASET ?= dev
-SINK ?= parquet
+SINK ?= clickhouse
 DATA_DIR ?= ./data
 COMPOSE = docker compose
 
-# Start core services (Grafana + Kafka KRaft)
+# Start core services (ClickHouse + Grafana + Kafka + FastAPI)
 up:
-	$(COMPOSE) up -d grafana kafka kafka-init
+	$(COMPOSE) up -d clickhouse grafana kafka kafka-init api
 	$(COMPOSE) ps
 
-# Start streaming profile (Kafka + Spark Streaming)
+# Start streaming profile (Kafka + Spark Streaming + ClickHouse)
 up-streaming:
 	SINK=$(SINK) DATASET_SCALE=$(DATASET) DATA_DIR=$(DATA_DIR) \
-		$(COMPOSE) --profile streaming up -d kafka kafka-init spark-streaming
+		$(COMPOSE) --profile streaming up -d clickhouse kafka kafka-init spark-streaming
 	$(COMPOSE) --profile streaming ps
 
-# Stop all services
+# Stop all services across profiles
 down:
-	$(COMPOSE) --profile streaming down
+	$(COMPOSE) --profile streaming --profile batch down
 
-# Build ingestion & streaming images
+# Build all service images
 build:
-	$(COMPOSE) --profile streaming build
+	$(COMPOSE) --profile streaming --profile batch build
 
 # Produce dataset records to Kafka
 produce:
 	DATA_DIR=$(DATA_DIR) $(COMPOSE) --profile streaming run --rm producer \
-		--file /data/$(DATASET)/cdr.jsonl.gz
+		--file /data/$(DATASET)/cdr.jsonl.gz --rate 0
 
 # Produce with rate limit
 produce-slow:
@@ -44,27 +44,22 @@ logs:
 logs-all:
 	$(COMPOSE) --profile streaming logs -f
 
-# Reset checkpoints and replay from earliest
+# Reset checkpoints and replay from earliest (Acceptance Test 5)
 replay:
 	$(COMPOSE) --profile streaming stop spark-streaming
 	docker volume rm telecom-cdr-noc_spark_checkpoints 2>/dev/null || true
 	SINK=$(SINK) DATASET_SCALE=$(DATASET) DATA_DIR=$(DATA_DIR) STARTING_OFFSETS=earliest \
 		$(COMPOSE) --profile streaming up -d spark-streaming
 
-# Run unit tests inside 02_streaming container (overrides ENTRYPOINT)
+# Run unified unit tests (streaming, batch, API)
 test:
-	$(COMPOSE) --profile streaming run --rm --no-deps --entrypoint python \
-		-v $(PWD)/02_streaming:/app -w /app \
-		spark-streaming -m pytest test_validation.py -v
-
-# Run unit tests with coverage
-test-cov:
-	$(COMPOSE) --profile streaming run --rm --no-deps --entrypoint python \
-		-v $(PWD)/02_streaming:/app -w /app \
-		spark-streaming -m pytest test_validation.py -v --cov=.
+	docker run --rm --entrypoint pytest -v "$(PWD)":/work -w /work \
+		-e PYTHONPATH=/work:/work/05_api_grafana telecom-cdr-noc-api tests/api/ -v
+	docker run --rm --entrypoint pytest -v "$(PWD)":/work -w /work \
+		-e PYTHONPATH=/work:/work/02_streaming:/work/03_batch_reconcile telecom-cdr-noc-spark-streaming tests/streaming/ tests/batch/ -v
 
 status:
-	$(COMPOSE) --profile streaming ps
+	$(COMPOSE) --profile streaming --profile batch ps
 
 clean:
-	$(COMPOSE) --profile streaming down -v
+	$(COMPOSE) --profile streaming --profile batch down -v

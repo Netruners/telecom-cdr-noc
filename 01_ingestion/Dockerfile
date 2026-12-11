@@ -11,11 +11,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Copy producer code
-COPY producer.py .
+# Copy producer package
+COPY ingestion/ /app/ingestion/
 
 # Create non-root user
 RUN useradd -m -u 1000 appuser && chown -R appuser:appuser /app
 USER appuser
 
-ENTRYPOINT ["python", "producer.py"]
+ENTRYPOINT ["python", "-m", "ingestion.producer"]

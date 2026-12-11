@@ -229,5 +229,52 @@ services:
       retries: 5
       start_period: 15s
 
-# Remaining services will be added via feature PRs:
-# - batch_reconcile (03_batch_reconcile / #48)
+  # Spark Batch & Reconciliation Stage (03_batch_reconcile, run on demand)
+  batch:
+    build:
+      context: ./03_batch_reconcile
+      dockerfile: Dockerfile
+    container_name: cdr-batch
+    profiles: ["batch"]
+    restart: "no"
+    working_dir: /opt/cdr-batch
+    networks:
+      - noc_net
+    environment:
+      TZ: UTC
+      CDR_DATASET: ${DATASET_SCALE:-dev}
+      CDR_DB: ${CLICKHOUSE_DATABASE:-telecom_dev}
+      CDR_RUN_ID: ${CDR_RUN_ID:-dev-batch}
+      CDR_RAW_PATH: /input/${DATASET_SCALE:-dev}/${CDR_RAW_FILENAME:-cdr.jsonl.gz}
+      CDR_INVENTORY_PATH: /input/${DATASET_SCALE:-dev}/cell_inventory.csv
+      CDR_RAW_SHA256: ${CDR_RAW_SHA256:-}
+      CDR_INVENTORY_SHA256: ${CDR_INVENTORY_SHA256:-}
+      CDR_SCOPE_START: ${CDR_SCOPE_START:-2026-01-01T00:00:00Z}
+      CDR_SCOPE_END: ${CDR_SCOPE_END:-2026-01-01T00:20:00Z}
+      CDR_SUMMARY: /opt/cdr-batch/reports/summary.json
+      CH_HTTP_URL: http://clickhouse:8123
+      CH_USER: ${BATCH_CH_USER:-batch_writer}
+      CH_PASSWORD: ${BATCH_CH_PASSWORD:-change_me_in_env}
+    volumes:
+      - ${DATA_DIR:-./data}:/input:ro
+      - ./03_batch_reconcile/runtime/data:/opt/cdr-batch/data
+      - ./03_batch_reconcile/runtime/reports:/opt/cdr-batch/reports
+      - ./03_batch_reconcile/config/hadoop:/opt/hadoop-conf:ro
+    depends_on:
+      clickhouse:
+        condition: service_healthy
+    command:
+      - --work-root
+      - /opt/cdr-batch
+      - --silver-root
+      - /opt/cdr-batch/data/silver
+      - --jdbc-jar
+      - /opt/cdr-batch/jars/clickhouse-jdbc-all-0.9.5.jar
+      - --master
+      - local[2]
+      - --shuffle-partitions
+      - "4"
+      - --batch-size
+      - "10000"
+      - --write-partitions
+      - "2"

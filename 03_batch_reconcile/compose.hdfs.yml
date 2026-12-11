@@ -1,0 +1,58 @@
+services:
+  namenode:
+    image: telecom-cdr-hdfs:3.5.0
+    hostname: namenode
+    restart: unless-stopped
+    command: ["namenode"]
+
+    volumes:
+      - namenode_data:/var/lib/hdfs/namenode
+
+    healthcheck:
+      test: ["CMD", "hdfs", "dfsadmin", "-safemode", "get"]
+      interval: 15s
+      timeout: 20s
+      start_period: 40s
+      retries: 8
+
+    networks:
+      - noc_net
+
+  datanode:
+    image: telecom-cdr-hdfs:3.5.0
+    hostname: datanode
+    restart: unless-stopped
+    command: ["datanode"]
+
+    depends_on:
+      namenode:
+        condition: service_healthy
+
+    volumes:
+      - datanode_data:/var/lib/hdfs/datanode
+
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >
+          hdfs dfsadmin -report -live
+          | grep -Eq '^Hostname: datanode[[:space:]]*$$'
+          &&
+          hdfs dfsadmin -safemode get
+          | grep -q 'Safe mode is OFF'
+      interval: 15s
+      timeout: 25s
+      start_period: 40s
+      retries: 8
+
+    networks:
+      - noc_net
+
+volumes:
+  namenode_data:
+  datanode_data:
+
+networks:
+  noc_net:
+    name: noc_net
+    external: true
