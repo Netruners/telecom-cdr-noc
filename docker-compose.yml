@@ -22,7 +22,7 @@ services:
     ports:
       - "127.0.0.1:${CH_HOST_PORT:-8123}:8123"
     cpus: ${CH_CPUS:-2}
-    mem_limit: ${CH_RAM:-2g}
+    mem_limit: ${CH_RAM:-4g}
     ulimits:
       nofile:
         soft: 262144
@@ -44,7 +44,7 @@ services:
 
   # Grafana NOC Dashboard (05_api_grafana)
   grafana:
-    image: ${GRAFANA_IMAGE:-grafana/grafana-oss:11.3.0}
+    image: ${GRAFANA_IMAGE:-grafana/grafana:13.3.1-ubuntu}
     container_name: cdr-grafana
     restart: unless-stopped
     networks:
@@ -176,15 +176,19 @@ services:
       DATASET: ${DATASET_SCALE:-dev}
       CLICKHOUSE_HOST: ${CLICKHOUSE_HOST:-clickhouse}
       CLICKHOUSE_PORT: ${CLICKHOUSE_PORT:-8123}
-      CLICKHOUSE_USER: ${CLICKHOUSE_USER:-noc_admin}
-      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-change_me_in_env}
+      CLICKHOUSE_USER: ${STREAM_CH_USER:-stream_writer}
+      CLICKHOUSE_PASSWORD: ${STREAM_CH_PASSWORD:-change_me_in_env}
       CLICKHOUSE_DATABASE: ${CLICKHOUSE_DATABASE:-telecom_dev}
+      CDR_RUN_ID: ${CDR_RUN_ID:-dev-stream}
+      STREAM_SUMMARY_PATH: /data/output/stream_summary.json
     volumes:
       - spark_checkpoints:/data/checkpoints
       - quarantine:/data/quarantine
       - parquet_output:/data/output
       - ${DATA_DIR:-./data}:/data/input:ro
     depends_on:
+      clickhouse:
+        condition: service_healthy
       kafka:
         condition: service_healthy
       kafka-init:

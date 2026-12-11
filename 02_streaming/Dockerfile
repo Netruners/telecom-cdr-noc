@@ -22,7 +22,7 @@ RUN pip install --no-cache-dir \
 
 # Create non-root user and data directories
 RUN useradd -m -u 1000 appuser \
-    && mkdir -p /data/checkpoints /data/quarantine /data/output/metrics /data/output/stats \
+    && mkdir -p /data/checkpoints /data/quarantine /data/output/events /data/output/stats /data/output/summary \
     && chown -R appuser:appuser /app /data
 USER appuser
 
