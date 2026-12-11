@@ -4,6 +4,16 @@ All notable changes to this project are documented in this file in reverse chron
 
 ---
 
+## `test/49-late-data-backup-restore` — Issue `#49`
+- **Date:** `2026-12-12 01:51 +03:30`
+- **Author:** `amin-khademi`
+### Added & Verified
+- **Late-Data Watermark & Batch Recovery Test (`tests/streaming/test_late_data.py`):** Added Spark Structured Streaming test proving events arriving later than the 5-minute `end_ts` watermark are dropped in Streaming while retained by the Batch pipeline for Lambda reconciliation (`7 passed` in `tests/streaming/`).
+- **ClickHouse Backup/Restore Verification (`scripts/storage/manage.py backup`):** Executed live Native backup, `SHA256.txt` verification (`6561b4b6ec0d5460433715c0d4cadd29510c9cc2bc92ec51027e6c2843ef06c6`), and full symmetric restore check (`exact_diff: 0`) on `telecom_fixture`.
+- **Reliability Documentation (`docs/reliability/watermark-and-backup-policy.md`):** Documented the 5-minute Watermark policy, Lambda reconciliation (`v_reconciliation_diff` / `source='reconciled'`), and Native backup/restore verification procedure.
+
+---
+
 ## `test/48-e2e-compose-verify` — Issue `#48`
 - **Date:** `2026-12-12 01:32 +03:30`
 - **Author:** `amin-khademi` & `Amir Masoudi`
