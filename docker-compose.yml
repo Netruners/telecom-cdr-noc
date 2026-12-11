@@ -200,6 +200,34 @@ services:
       retries: 3
       start_period: 60s
 
+  # FastAPI NOC REST API (05_api_grafana)
+  api:
+    build:
+      context: ./05_api_grafana
+      dockerfile: Dockerfile
+    container_name: cdr-api
+    restart: unless-stopped
+    networks:
+      - noc_net
+    ports:
+      - "127.0.0.1:${API_HOST_PORT:-8000}:8000"
+    mem_limit: ${API_RAM:-256m}
+    environment:
+      CLICKHOUSE_HOST: ${CLICKHOUSE_HOST:-clickhouse}
+      CLICKHOUSE_PORT: ${CLICKHOUSE_PORT:-8123}
+      CLICKHOUSE_USER: ${GRAFANA_CH_USER:-grafana_reader}
+      CLICKHOUSE_PASSWORD: ${GRAFANA_CH_PASSWORD:-change_me_in_env}
+      CLICKHOUSE_DATABASE: ${CLICKHOUSE_DATABASE:-telecom_dev}
+      TZ: UTC
+    depends_on:
+      clickhouse:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8000/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
 # Remaining services will be added via feature PRs:
-# - batch_reconcile (03_batch_reconcile / #13)
-# - api (05_api_grafana)
+# - batch_reconcile (03_batch_reconcile / #48)
