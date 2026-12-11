@@ -1,0 +1,82 @@
+services:
+  batch:
+    image: telecom-cdr-batch:${BATCH_IMAGE_TAG:-dev}
+
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        APP_UID: ${APP_UID:-1000}
+        APP_GID: ${APP_GID:-1000}
+
+    restart: "no"
+    working_dir: /opt/cdr-batch
+
+    environment:
+      TZ: UTC
+
+      # Dataset
+      CDR_DATASET: ${CDR_DATASET:?required}
+      CDR_DB: ${CDR_DB:?required}
+      CDR_RUN_ID: ${CDR_RUN_ID:?required}
+
+      # Input paths inside container
+      CDR_RAW_PATH: /input/${CDR_RAW_FILENAME:?required}
+      CDR_INVENTORY_PATH: /input/${CDR_INVENTORY_FILENAME:?required}
+
+      CDR_RAW_SHA256: ${CDR_RAW_SHA256:?required}
+      CDR_INVENTORY_SHA256: ${CDR_INVENTORY_SHA256:?required}
+
+      CDR_SCOPE_START: ${CDR_SCOPE_START:?required}
+      CDR_SCOPE_END: ${CDR_SCOPE_END:?required}
+
+      # Summary
+      CDR_SUMMARY: /opt/cdr-batch/reports/integration/${CDR_RUN_ID}/summary.json
+
+      # ClickHouse
+      CH_HTTP_URL: ${CH_HTTP_URL:?required}
+      CH_USER: ${CH_USER:?required}
+      CH_PASSWORD: ${CH_PASSWORD:?required}
+
+    volumes:
+      - type: bind
+        source: ${CDR_RAW_HOST_DIR:-./data/raw/dev}
+        target: /input
+        read_only: true
+        bind:
+          create_host_path: false
+
+      - ./runtime/data:/opt/cdr-batch/data
+
+      - ./runtime/reports:/opt/cdr-batch/reports
+
+      - type: bind
+        source: ${HADOOP_CONF_HOST_DIR:-./config/hadoop}
+        target: /opt/hadoop-conf
+        read_only: true
+        bind:
+          create_host_path: false
+
+    command:
+      - --work-root
+      - /opt/cdr-batch
+      - --silver-root
+      - ${CDR_SILVER_ROOT:?required}
+      - --jdbc-jar
+      - /opt/cdr-batch/jars/clickhouse-jdbc-all-0.9.5.jar
+      - --master
+      - ${SPARK_MASTER:-local[2]}
+      - --shuffle-partitions
+      - ${SPARK_SHUFFLE_PARTITIONS:-4}
+      - --batch-size
+      - ${BATCH_SIZE:-10000}
+      - --write-partitions
+      - ${BATCH_WRITE_PARTITIONS:-2}
+
+    networks:
+      - noc_net
+
+networks:
+  noc_net:
+    name: noc_net
+    external: true
