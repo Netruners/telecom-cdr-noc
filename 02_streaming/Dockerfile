@@ -12,13 +12,9 @@ ENV JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
 ENV PYSPARK_PYTHON=python3
 ENV PYSPARK_DRIVER_PYTHON=python3
 
-# Install PySpark, ClickHouse client, pandas (for sink), and pytest
-RUN pip install --no-cache-dir \
-    pyspark==3.5.1 \
-    clickhouse-connect==0.7.3 \
-    pandas==2.2.3 \
-    pytest==8.3.4 \
-    pytest-cov==6.0.0
+# Install PySpark, ClickHouse client, pandas, and pytest from requirements.txt
+COPY requirements.txt /app/requirements.txt
+RUN pip install --no-cache-dir -r /app/requirements.txt
 
 # Create non-root user and data directories
 RUN useradd -m -u 1000 appuser \
@@ -26,6 +22,6 @@ RUN useradd -m -u 1000 appuser \
     && chown -R appuser:appuser /app /data
 USER appuser
 
-COPY job.py schema.py sink.py test_validation.py /app/
+COPY streaming/ /app/streaming/
 
-ENTRYPOINT ["python", "job.py"]
+ENTRYPOINT ["python", "-m", "streaming.job"]

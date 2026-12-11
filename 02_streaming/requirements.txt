@@ -1,0 +1,5 @@
+pyspark==3.5.1
+clickhouse-connect==0.7.3
+pandas==2.2.3
+pytest==8.3.4
+pytest-cov==6.0.0

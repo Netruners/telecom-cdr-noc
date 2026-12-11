@@ -12,7 +12,7 @@ from typing import Any, Dict, List
 from pyspark.sql import DataFrame
 from pyspark.sql.functions import lit
 
-from schema import CDR_CLEAN_STREAM_COLS, PIPELINE_STATS_SCHEMA
+from streaming.schema import CDR_CLEAN_STREAM_COLS, PIPELINE_STATS_SCHEMA
 
 logger = logging.getLogger(__name__)
 

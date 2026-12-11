@@ -20,8 +20,8 @@ from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql import functions as F
 from pyspark.sql.streaming import StreamingQueryListener
 
-from schema import CDR_RAW_SCHEMA, CELL_INVENTORY_SCHEMA, VALID_OUTCOMES
-from sink import get_sink
+from streaming.schema import CDR_RAW_SCHEMA, CELL_INVENTORY_SCHEMA, VALID_OUTCOMES
+from streaming.sink import get_sink
 
 logging.basicConfig(
     level=logging.INFO,
