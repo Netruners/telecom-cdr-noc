@@ -4,6 +4,17 @@ All notable changes to this project are documented in this file in reverse chron
 
 ---
 
+## `fix/46-streaming-clickhouse-v17` — Issue `#46`
+- **Date:** `2026-12-11 23:45 +03:30`
+- **Author:** `amin-khademi` & `nikanmafaheri`
+### Fixed & Changed
+- **Streaming v1.7 ClickHouse Alignment (`02_streaming/`):** Updated `schema.py`, `sink.py`, and `job.py` to write 11-column clean events to `<db>.cdr_clean_stream`, advance `<db>.stream_progress` only after successful inserts with exponential-backoff retry, and record run summaries in `<db>.pipeline_metrics` using `stream_writer`.
+- **Validation, Real Counters & Reconciliation Handoff (`02_streaming/job.py`, `test_validation.py`):** Added non-empty `subscriber_id` validation (`missing_subscriber_id`), fixed `malformed_json` detection and batch-mode deduplication guard, updated `PipelineStatsListener` to track real `input_rows`/`valid_rows`/`rejected_rows`/`duplicate_rows` counts, and generated atomic `stream_summary.json` compatible with `scripts/manage.py reconcile`.
+- **Compose & Version Alignment (`docker-compose.yml`, `.env.example`, `02_streaming/Dockerfile`):** Configured `spark-streaming` with `CLICKHOUSE_USER=stream_writer`, `STREAM_CH_PASSWORD`, `CDR_RUN_ID`, `STREAM_SUMMARY_PATH`, and `depends_on: clickhouse (service_healthy)`; aligned `GRAFANA_IMAGE` (`grafana/grafana:13.3.1-ubuntu`) and `CH_RAM=4g`.
+- **CI Pytest Automation (`.github/workflows/ci.yml`):** Added Java 17 setup and automated `pytest` execution for `02_streaming/test_validation.py` and `03_batch_reconcile/tests/` (`225 passed`).
+
+---
+
 ## `feat/13-spark-batch-processing` — Issue `#13`
 - **Date:** `2026-12-11 14:38 +03:30`
 - **Author:** `Amir Masoudi` (dev sync & review by `amin-khademi`)
