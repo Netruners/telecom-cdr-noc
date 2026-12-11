@@ -4,6 +4,16 @@ All notable changes to this project are documented in this file in reverse chron
 
 ---
 
+## `perf/51-standard-1m-benchmark-rca` — Issue `#51`
+- **Date:** `2026-12-12 02:19 +03:30`
+- **Author:** `amin-khademi` & `mehrdad-saljoughi`
+### Verified & Added
+- **1M `standard` Acceptance Execution:** Verified SHA-256 integrity (`1,000,000` rows, `200` cells, `100` minutes), streamed all `1,000,000` events into `telecom_standard.cdr_clean_stream` (`55.66 s`, `20,000` windows, `954,615` completed, `20,053` dropped, `25,332` failed), and confirmed exact detection of both injected incidents (`CELL0002` at `00:25–00:28` and `CELL0004` at `01:15–01:18`).
+- **Benchmark & Format Comparison (`docs/benchmark/local-1m-benchmark.md`):** Recorded local workstation (`dev-server`, i7-12650H / 16 GiB RAM) benchmark metrics: Kafka (`225,683.6 rec/s`), Spark Streaming (`17,967 events/s`, peak `2.361 GiB / 2.5 GiB` RAM), ClickHouse (`401.1 MiB`), and `JSONL.gz` (`21 MB`, `4.21 s` read) vs `Parquet` (`15 MB`, `0.20 s` read — `21×` faster).
+- **Controlled Fault RCA & Network Inventory (`docs/ops/rca-and-network-table.md`):** Documented production/local port, DNS, and RBAC table plus full `Symptom -> Log -> Root Cause -> Remediation -> Retest` RCA.
+
+---
+
 ## `test/49-late-data-backup-restore` — Issue `#49`
 - **Date:** `2026-12-12 01:51 +03:30`
 - **Author:** `amin-khademi`
