@@ -1,0 +1,18 @@
+{
+  "dataset": "dev",
+  "run_id": "REPLACE_WITH_RUN_ID",
+  "raw_sha256": "REPLACE_WITH_ACTUAL_SHA256",
+  "inventory_sha256": "REPLACE_WITH_ACTUAL_SHA256",
+  "scope_start": "2026-01-01T00:00:00Z",
+  "scope_end": "2026-01-01T00:20:00Z",
+  "input_rows": null,
+  "valid_rows": null,
+  "duplicate_rows": null,
+  "rejected_rows": null,
+  "duration_sec": null,
+  "status": "REPLACE_WITH_ACTUAL_STATUS",
+  "quality_status": "REPLACE_WITH_ACTUAL_QUALITY",
+  "kafka_lag": null,
+  "mock": false,
+  "note": "Template only; fill from actual execution before writing CDR_SUMMARY."
+}

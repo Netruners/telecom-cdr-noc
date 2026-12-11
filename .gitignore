@@ -244,3 +244,17 @@ standard/
 venv/
 __pycache__/
 *.pyc
+
+# Storage v1.7 local artifacts
+/raw/
+/evidence/
+/backups/
+/checkpoints/
+.env.tmp-*
+*.native
+*.rar
+/quarantine/
+*.zip
+
+# Obsidian local workspace
+.obsidian/

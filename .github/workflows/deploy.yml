@@ -1,0 +1,72 @@
+name: Deploy Production
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout main branch
+        uses: actions/checkout@v4
+
+      - name: Configure SSH
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SERVER_HOST: ${{ secrets.SERVER_HOST }}
+        run: |
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -H "$SERVER_HOST" >> ~/.ssh/known_hosts
+
+      - name: Sync files to VPS (/opt/telecom-cdr-noc)
+        env:
+          SERVER_HOST: ${{ secrets.SERVER_HOST }}
+          SERVER_USER: ${{ secrets.SERVER_USER }}
+        run: |
+          tar -czf - --exclude='.git' --exclude='.env' . | \
+            ssh -i ~/.ssh/deploy_key -o BatchMode=yes "${SERVER_USER}@${SERVER_HOST}" \
+            "mkdir -p /opt/telecom-cdr-noc && tar -xzf - -C /opt/telecom-cdr-noc"
+
+      - name: Deploy stack on VPS
+        env:
+          SERVER_HOST: ${{ secrets.SERVER_HOST }}
+          SERVER_USER: ${{ secrets.SERVER_USER }}
+        run: |
+          ssh -i ~/.ssh/deploy_key -o BatchMode=yes "${SERVER_USER}@${SERVER_HOST}" "bash -s" << 'EOF'
+            set -euo pipefail
+            cd /opt/telecom-cdr-noc
+
+            if [ ! -f .env ]; then
+              echo "ERROR: /opt/telecom-cdr-noc/.env is missing on server!"
+              exit 1
+            fi
+
+            docker compose pull
+            docker compose up -d --remove-orphans
+
+            echo "Waiting for Grafana health check..."
+            HEALTHY=0
+            for i in $(seq 1 18); do
+              if curl -fsS http://127.0.0.1:3000/api/health > /dev/null; then
+                echo "Grafana is healthy!"
+                HEALTHY=1
+                break
+              fi
+              sleep 5
+            done
+
+            if [ "$HEALTHY" -ne 1 ]; then
+              echo "ERROR: Grafana health check timed out!"
+              docker compose logs --tail=50 grafana
+              exit 1
+            fi
+          EOF

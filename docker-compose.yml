@@ -1,10 +1,201 @@
 networks:
   noc_net:
+    name: noc_net
     driver: bridge
 
-services: {}
-# Services will be added incrementally via feature PRs:
-# - kafka (01_ingestion)
-# - spark (02_streaming / 03_batch_reconcile)
-# - clickhouse (04_storage)
-# - api / grafana (05_api_grafana)
+volumes:
+  clickhouse_data:
+  grafana_data:
+  kafka_data:
+  spark_checkpoints:
+  quarantine:
+  parquet_output:
+
+services:
+  # ClickHouse OLAP Storage (04_storage)
+  clickhouse:
+    image: ${CLICKHOUSE_IMAGE:-clickhouse/clickhouse-server:26.8}
+    container_name: cdr-clickhouse
+    restart: unless-stopped
+    networks:
+      - noc_net
+    ports:
+      - "127.0.0.1:${CH_HOST_PORT:-8123}:8123"
+    cpus: ${CH_CPUS:-2}
+    mem_limit: ${CH_RAM:-2g}
+    ulimits:
+      nofile:
+        soft: 262144
+        hard: 262144
+    environment:
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER:-noc_admin}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-change_me_in_env}
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
+      TZ: UTC
+    volumes:
+      - clickhouse_data:/var/lib/clickhouse
+      - ./04_storage/config.xml:/etc/clickhouse-server/config.d/cdr.xml:ro
+    healthcheck:
+      test: ["CMD-SHELL", "clickhouse-client --user \"$$CLICKHOUSE_USER\" --password \"$$CLICKHOUSE_PASSWORD\" --query \"SELECT 1\" >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 30s
+
+  # Grafana NOC Dashboard (05_api_grafana)
+  grafana:
+    image: ${GRAFANA_IMAGE:-grafana/grafana-oss:11.3.0}
+    container_name: cdr-grafana
+    restart: unless-stopped
+    networks:
+      - noc_net
+    ports:
+      - "127.0.0.1:${GRAFANA_HOST_PORT:-3000}:3000"
+    mem_limit: ${GRAFANA_RAM:-512m}
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-change_me_in_env}
+      GF_SERVER_DOMAIN: ${GRAFANA_DOMAIN:-noc.netruners.ir}
+      GF_SERVER_ROOT_URL: ${GRAFANA_ROOT_URL:-https://noc.netruners.ir}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_SERVER_ENABLE_GZIP: "true"
+      GF_INSTALL_PLUGINS: ${GRAFANA_INSTALL_PLUGINS:-grafana-clickhouse-datasource}
+      GRAFANA_CH_PASSWORD: ${GRAFANA_CH_PASSWORD:-change_me_in_env}
+      TZ: UTC
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./05_api_grafana/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./05_api_grafana/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on:
+      clickhouse:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "(command -v curl >/dev/null && curl -fsS http://127.0.0.1:3000/api/health >/dev/null) || wget -q --spider http://127.0.0.1:3000/api/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  # Single-node Kafka KRaft (01_ingestion)
+  kafka:
+    image: confluentinc/cp-kafka:7.6.0
+    hostname: kafka
+    container_name: cdr-kafka
+    user: "1000:1000"
+    restart: unless-stopped
+    networks:
+      - noc_net
+    ports:
+      - "127.0.0.1:9092:9092"
+    mem_limit: 1536m
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_HEAP_OPTS: "-Xms512m -Xmx1g"
+      CLUSTER_ID: "MkU3OEVBNTcwNTJENDM2Qk"
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "kafka-broker-api-versions --bootstrap-server localhost:9092"]
+      interval: 10s
+      timeout: 10s
+      retries: 5
+
+  # One-shot topic initializer (4 partitions, RF=1)
+  kafka-init:
+    image: confluentinc/cp-kafka:7.6.0
+    container_name: cdr-kafka-init
+    user: "1000:1000"
+    restart: "no"
+    networks:
+      - noc_net
+    depends_on:
+      kafka:
+        condition: service_healthy
+    entrypoint: /bin/bash
+    command: >
+      -c 'until kafka-topics --bootstrap-server kafka:9092 --list >/dev/null 2>&1; do sleep 2; done &&
+      kafka-topics --bootstrap-server kafka:9092 --create --if-not-exists --topic "${KAFKA_TOPIC:-telecom.cdr.raw}" --partitions 4 --replication-factor 1 --config retention.ms=-1 &&
+      kafka-topics --bootstrap-server kafka:9092 --describe --topic "${KAFKA_TOPIC:-telecom.cdr.raw}"'
+
+  # CDR Producer (01_ingestion, run on demand)
+  producer:
+    build:
+      context: ./01_ingestion
+      dockerfile: Dockerfile
+    container_name: cdr-producer
+    profiles: ["streaming"]
+    user: "1000:1000"
+    restart: "no"
+    networks:
+      - noc_net
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      KAFKA_TOPIC: ${KAFKA_TOPIC:-telecom.cdr.raw}
+    volumes:
+      - ${DATA_DIR:-./data}:/data:ro
+    depends_on:
+      kafka:
+        condition: service_healthy
+
+  # Spark Structured Streaming (02_streaming)
+  spark-streaming:
+    build:
+      context: ./02_streaming
+      dockerfile: Dockerfile
+    container_name: cdr-spark-streaming
+    profiles: ["streaming"]
+    user: "1000:1000"
+    restart: unless-stopped
+    networks:
+      - noc_net
+    mem_limit: 2560m
+    cpus: "2"
+    environment:
+      SPARK_DRIVER_MEMORY: ${SPARK_DRIVER_MEMORY:-1g}
+      SPARK_EXECUTOR_MEMORY: ${SPARK_EXECUTOR_MEMORY:-1g}
+      SPARK_SQL_SHUFFLE_PARTITIONS: ${SPARK_SQL_SHUFFLE_PARTITIONS:-8}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      KAFKA_TOPIC: ${KAFKA_TOPIC:-telecom.cdr.raw}
+      STARTING_OFFSETS: ${STARTING_OFFSETS:-earliest}
+      WATERMARK_DELAY: ${WATERMARK_DELAY:-5 minutes}
+      TRIGGER_INTERVAL: ${TRIGGER_INTERVAL:-10 seconds}
+      CHECKPOINT_LOCATION: /data/checkpoints
+      QUARANTINE_PATH: /data/quarantine
+      SINK: ${SINK:-parquet}
+      DATASET: ${DATASET_SCALE:-dev}
+      CLICKHOUSE_HOST: ${CLICKHOUSE_HOST:-clickhouse}
+      CLICKHOUSE_PORT: ${CLICKHOUSE_PORT:-8123}
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER:-noc_admin}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-change_me_in_env}
+      CLICKHOUSE_DATABASE: ${CLICKHOUSE_DATABASE:-telecom_dev}
+    volumes:
+      - spark_checkpoints:/data/checkpoints
+      - quarantine:/data/quarantine
+      - parquet_output:/data/output
+      - ${DATA_DIR:-./data}:/data/input:ro
+    depends_on:
+      kafka:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:4040/api/v1/applications || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+# Remaining services will be added via feature PRs:
+# - batch_reconcile (03_batch_reconcile / #13)
+# - api (05_api_grafana)

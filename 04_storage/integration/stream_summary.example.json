@@ -1,0 +1,12 @@
+{
+  "dataset":"dev", "run_id":"dev-stream-001",
+  "raw_sha256":"REPLACE_WITH_CDR_FILE_SHA256", "inventory_sha256":"REPLACE_WITH_INVENTORY_SHA256",
+  "scope_start":"2026-01-01T00:00:00Z", "scope_end":"2026-01-01T00:20:00Z",
+  "status":"SUCCESS", "quality_status":"PASS", "drained":true,
+  "input_rows":null, "valid_rows":null, "duplicate_rows":null, "rejected_rows":null,
+  "duration_sec":null, "kafka_lag":null,
+  "target_offsets":{"cdr.raw.v1.dev:0":null}, "processed_offsets":{"cdr.raw.v1.dev:0":null},
+  "published_batch_id":null, "watermark":null, "cutoff":null,
+  "progress_log":"REPLACE_WITH_REAL_PROGRESS_LOG_PATH",
+  "note":"Template only. Replace null metadata with actual values. Exact unknown quality counts may stay null with reason. No mock data in acceptance."
+}

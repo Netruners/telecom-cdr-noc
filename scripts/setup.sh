@@ -3,13 +3,8 @@ set -euo pipefail
 
 echo "=== NetRuners Telecom CDR NOC - Environment Setup ==="
 
-if [ ! -f ".env" ]; then
-    echo "Creating .env from .env.example..."
-    cp .env.example .env
-    echo "WARNING: Please update passwords inside .env before starting production services."
-else
-    echo ".env already exists. Skipping copy."
-fi
+cd "$(dirname "$0")/.."
+python3 scripts/create_env.py
 
 if ! command -v docker >/dev/null 2>&1; then
     echo "ERROR: Docker is not installed." >&2
