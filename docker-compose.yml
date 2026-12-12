@@ -10,6 +10,7 @@ volumes:
   spark_checkpoints:
   quarantine:
   parquet_output:
+  prometheus_data:
 
 services:
   # ClickHouse OLAP Storage (04_storage)
@@ -240,3 +241,64 @@ services:
   # Note (I-13 / I-14): Batch execution is intentionally NOT exposed as a direct root Compose
   # service. Use `make batch DATASET=<dataset> RUN_ID=<run_id>` which orchestrates HDFS,
   # Storage `manage.py batch`, and `03_batch_reconcile/compose.batch.yml`.
+
+  # Prometheus Monitoring Server (05_api_grafana / #53)
+  prometheus:
+    image: ${PROMETHEUS_IMAGE:-prom/prometheus:v2.55.1}
+    container_name: cdr-prometheus
+    restart: unless-stopped
+    networks:
+      - noc_net
+    ports:
+      - "127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"
+    mem_limit: 256m
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=${PROMETHEUS_RETENTION:-7d}
+      - --web.enable-lifecycle
+    volumes:
+      - ./05_api_grafana/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    depends_on:
+      - node-exporter
+      - cadvisor
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:9090/-/healthy || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  # Host metrics exporter (#53)
+  node-exporter:
+    image: ${NODE_EXPORTER_IMAGE:-prom/node-exporter:v1.8.2}
+    container_name: cdr-node-exporter
+    restart: unless-stopped
+    networks:
+      - noc_net
+    mem_limit: 64m
+    command:
+      - --path.procfs=/host/proc
+      - --path.sysfs=/host/sys
+      - --path.rootfs=/rootfs
+      - --collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc)($$|/)
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/rootfs:ro
+
+  # Container metrics exporter (#53)
+  cadvisor:
+    image: ${CADVISOR_IMAGE:-gcr.io/cadvisor/cadvisor:v0.49.1}
+    container_name: cdr-cadvisor
+    restart: unless-stopped
+    networks:
+      - noc_net
+    mem_limit: 128m
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+      - /dev/disk/:/dev/disk:ro
