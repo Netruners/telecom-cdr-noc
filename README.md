@@ -20,13 +20,16 @@ Python Producer → Kafka (KRaft) → Spark Structured Streaming → ClickHouse 
 | `04_storage/` | ClickHouse schema (`ReplacingMergeTree`), Backup/Restore & Benchmark | Mehrdad Saljooghi |
 | `05_api_grafana/` | FastAPI service (`/health`, `/metrics`, `/alerts`, `/trace`) & Grafana dashboards | Amir Rafat |
 | `k8s/` & Infra | Lightweight Kubernetes lab, Docker Compose, VPS & CI/CD | Amin Khademi |
-| `scripts/` & `docs/` | Bash automation scripts, Port/DNS docs, RCA & acceptance test reports | All Team |
+| `scripts/` & `docs/` | Categorized ops scripts (`storage`, `infra`, `batch`, `hdfs`), RCA & benchmarks | All Team |
+| `tests/` | Unified `pytest` suite (`streaming/`, `batch/`, `api/`) | All Team |
 
 ## Quick Start
 
 ```bash
-chmod +x scripts/setup.sh
-./scripts/setup.sh
-docker compose up -d
-docker compose ps
+# 1. Initialize .env, ClickHouse v1.7 schemas/RBAC, and Grafana
+bash scripts/infra/up.sh
+
+# 2. Load inventory & verify stack health
+python3 scripts/storage/manage.py load-inventory dev ./data/dev/cell_inventory.csv
+bash scripts/infra/health.sh
 ```
