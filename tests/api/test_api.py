@@ -153,3 +153,12 @@ def test_pipeline_metrics_endpoint():
     bad = client.get("/api/v1/pipeline-metrics?pipeline_type=invalid")
     assert bad.status_code == 400
     app.dependency_overrides.clear()
+
+
+def test_metrics_endpoint():
+    client = _with_client(FakeClickHouseClient())
+    assert client.get("/health").status_code == 200
+    resp = client.get("/metrics")
+    assert resp.status_code == 200
+    assert "noc_api_http_requests_total" in resp.text
+    app.dependency_overrides.clear()

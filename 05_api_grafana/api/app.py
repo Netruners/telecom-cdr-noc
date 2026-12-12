@@ -5,22 +5,67 @@ Queries ClickHouse v1.7 read-only views using the grafana_reader (readonly=1) ac
 
 import logging
 import os
+import threading
+import time
+from collections import defaultdict
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Literal, Optional
 
 import clickhouse_connect
-from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
+
+try:
+    from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
+except ImportError:  # Fallback when running in minimal test images before rebuild
+    CONTENT_TYPE_LATEST = "text/plain; version=0.0.4; charset=utf-8"
+    Counter = None
+    Histogram = None
+    generate_latest = None
 
 logger = logging.getLogger(__name__)
 
 ALLOWED_DATASETS = {"dev", "standard", "fixture"}
 ALLOWED_PIPELINE_TYPES = {"streaming", "batch", "reconciliation"}
 
+if Counter is not None and Histogram is not None:
+    HTTP_REQUESTS_TOTAL = Counter(
+        "noc_api_http_requests_total",
+        "Total HTTP requests served by Telecom CDR NOC API",
+        ["method", "path", "status"],
+    )
+    HTTP_REQUEST_DURATION_SECONDS = Histogram(
+        "noc_api_http_request_duration_seconds",
+        "HTTP request latency in seconds",
+        ["method", "path"],
+    )
+else:
+    HTTP_REQUESTS_TOTAL = None
+    HTTP_REQUEST_DURATION_SECONDS = None
+
+_FALLBACK_LOCK = threading.Lock()
+_FALLBACK_COUNTS: Dict[tuple, int] = defaultdict(int)
+
 app = FastAPI(
     title="Telecom CDR NOC API",
     version="1.7.0",
     description="Read-only REST API over ClickHouse v1.7 KPIs, active alerts, and pipeline metrics.",
 )
+
+
+@app.middleware("http")
+async def prometheus_metrics_middleware(request: Request, call_next):
+    start = time.monotonic()
+    response = await call_next(request)
+    elapsed = max(0.0, time.monotonic() - start)
+    path = request.url.path
+    if path != "/metrics":
+        if HTTP_REQUESTS_TOTAL is not None and HTTP_REQUEST_DURATION_SECONDS is not None:
+            HTTP_REQUESTS_TOTAL.labels(request.method, path, str(response.status_code)).inc()
+            HTTP_REQUEST_DURATION_SECONDS.labels(request.method, path).observe(elapsed)
+        else:
+            with _FALLBACK_LOCK:
+                _FALLBACK_COUNTS[(request.method, path, str(response.status_code))] += 1
+    return response
 
 
 def get_ch_client():
@@ -224,3 +269,20 @@ def get_pipeline_metrics(
         "count": len(runs),
         "runs": runs,
     }
+
+
+@app.get("/metrics", include_in_schema=False)
+def metrics() -> Response:
+    """Expose Prometheus metrics for scraping by Prometheus server."""
+    if generate_latest is not None:
+        return Response(content=generate_latest(), media_type=CONTENT_TYPE_LATEST)
+    lines = [
+        "# HELP noc_api_http_requests_total Total HTTP requests served by Telecom CDR NOC API",
+        "# TYPE noc_api_http_requests_total counter",
+    ]
+    with _FALLBACK_LOCK:
+        for (method, path, status), count in sorted(_FALLBACK_COUNTS.items()):
+            lines.append(
+                f'noc_api_http_requests_total{{method="{method}",path="{path}",status="{status}"}} {count}'
+            )
+    return Response(content="\n".join(lines) + "\n", media_type=CONTENT_TYPE_LATEST)
