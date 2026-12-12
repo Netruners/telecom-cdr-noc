@@ -4,6 +4,17 @@ All notable changes to this project are documented in this file in reverse chron
 
 ---
 
+## `feat/53-prometheus-monitoring` — Issue `#53`
+- **Date:** `2026-12-13 00:02 +03:30`
+- **Author:** `amin-khademi`
+### Added
+- **Prometheus & Exporters (`docker-compose.yml`, `05_api_grafana/prometheus/prometheus.yml`, `.env.example`):** Added `prometheus` (`127.0.0.1:9090:9090`, `--storage.tsdb.retention.time=7d`), `node-exporter`, and `cadvisor` on `noc_net`.
+- **FastAPI `/metrics` (`05_api_grafana/api/app.py`, `05_api_grafana/requirements.txt`, `tests/api/test_api.py`):** Exposed `noc_api_http_requests_total` and `noc_api_http_request_duration_seconds` on `/metrics` for Prometheus scraping.
+- **Grafana Datasource & Dashboard (`05_api_grafana/grafana/`):** Provisioned `Prometheus-NOC` datasource (`http://prometheus:9090`) and `infra-monitoring.json` dashboard.
+- **Nginx & SSL (`05_api_grafana/nginx/prom.netruners.ir.conf`, `docs/deployment/prometheus-nginx.md`):** Added `htpasswd`-protected reverse proxy config and Certbot/DNS deployment guide for `https://prom.netruners.ir`.
+
+---
+
 ## `fix/61-integration-review-fixes` — Issue `#61`
 - **Date:** `2026-12-12 22:59 +03:30`
 - **Author:** `mehrdad-saljoughi` & `amin-khademi`
