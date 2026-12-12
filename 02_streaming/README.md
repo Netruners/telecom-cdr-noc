@@ -38,3 +38,4 @@ docker run --rm --entrypoint pytest -v "$PWD":/work -w /work \
   -e PYTHONPATH=/work:/work/02_streaming telecom-cdr-noc-spark-streaming \
   tests/streaming/ -v
 ```
+Auther : NikanMafakheri
