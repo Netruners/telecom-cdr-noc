@@ -50,14 +50,15 @@ jobs:
               exit 1
             fi
 
-            docker compose pull
-            docker compose up -d --remove-orphans
+            docker compose pull clickhouse grafana kafka
+            bash scripts/infra/up.sh
 
-            echo "Waiting for Grafana health check..."
+            echo "Waiting for Grafana and API health checks..."
             HEALTHY=0
             for i in $(seq 1 18); do
-              if curl -fsS http://127.0.0.1:3000/api/health > /dev/null; then
-                echo "Grafana is healthy!"
+              if curl -fsS http://127.0.0.1:3000/api/health > /dev/null \
+                 && curl -fsS http://127.0.0.1:8000/health > /dev/null; then
+                echo "Grafana and FastAPI are healthy!"
                 HEALTHY=1
                 break
               fi
@@ -65,8 +66,8 @@ jobs:
             done
 
             if [ "$HEALTHY" -ne 1 ]; then
-              echo "ERROR: Grafana health check timed out!"
-              docker compose logs --tail=50 grafana
+              echo "ERROR: Service health check timed out!"
+              docker compose logs --tail=50 grafana api
               exit 1
             fi
           EOF

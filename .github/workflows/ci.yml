@@ -46,5 +46,9 @@ jobs:
 
       - name: Validate Docker Compose configuration
         run: |
-          docker compose config -q
-          echo "Docker Compose validation passed."
+          if docker compose config -q 2>/dev/null; then
+            echo "ERROR: docker compose config must fail when required secrets are missing!"
+            exit 1
+          fi
+          docker compose --env-file .env.example config -q
+          echo "Docker Compose validation passed (fail-closed secrets verified)."
