@@ -1,8 +1,8 @@
-# Rename to clickhouse.yml once ClickHouse service (04_storage) is deployed.
+# Reference only. Active provisioning is clickhouse.yml (do not rename this file).
 apiVersion: 1
-
 datasources:
-  - name: ClickHouse-Dev
+  - name: ClickHouse-Telecom
+    uid: ch-telecom
     type: grafana-clickhouse-datasource
     access: proxy
     isDefault: true
@@ -11,7 +11,10 @@ datasources:
       host: clickhouse
       port: 8123
       protocol: http
-      defaultDatabase: telecom_dev
       username: grafana_reader
+      defaultDatabase: telecom_dev
+      secure: false
+      dialTimeout: 10
+      queryTimeout: 30
     secureJsonData:
-      password: ${CLICKHOUSE_GRAFANA_PASSWORD}
+      password: ${GRAFANA_CH_PASSWORD}

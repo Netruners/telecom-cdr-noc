@@ -1,40 +1,443 @@
 networks:
   noc_net:
+    name: noc_net
     driver: bridge
 
 volumes:
+  clickhouse_data:
   grafana_data:
+  kafka_data:
+  spark_checkpoints:
+  quarantine:
+  parquet_output:
+  prometheus_data:
+  airflow_postgres_data:
+  airflow_logs:
 
 services:
+  # ClickHouse OLAP Storage (04_storage)
+  clickhouse:
+    image: ${CLICKHOUSE_IMAGE:-clickhouse/clickhouse-server:26.8}
+    container_name: cdr-clickhouse
+    restart: unless-stopped
+    networks:
+      - noc_net
+    ports:
+      - "127.0.0.1:${CH_HOST_PORT:-8123}:8123"
+    cpus: ${CH_CPUS:-2}
+    mem_limit: ${CH_RAM:-4g}
+    ulimits:
+      nofile:
+        soft: 262144
+        hard: 262144
+    environment:
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER:-noc_admin}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?Set CLICKHOUSE_PASSWORD in .env}
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
+      TZ: UTC
+    volumes:
+      - clickhouse_data:/var/lib/clickhouse
+      - ./04_storage/config.xml:/etc/clickhouse-server/config.d/cdr.xml:ro
+    healthcheck:
+      test: ["CMD-SHELL", "clickhouse-client --user \"$$CLICKHOUSE_USER\" --password \"$$CLICKHOUSE_PASSWORD\" --query \"SELECT 1\" >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 30s
+
+  # Grafana NOC Dashboard (05_api_grafana)
   grafana:
-    image: grafana/grafana-oss:11.3.0
+    image: ${GRAFANA_IMAGE:-grafana/grafana:13.3.1-ubuntu}
     container_name: cdr-grafana
     restart: unless-stopped
     networks:
       - noc_net
     ports:
-      - "127.0.0.1:3000:3000"
-    mem_limit: 512m
+      - "127.0.0.1:${GRAFANA_HOST_PORT:-3000}:3000"
+    mem_limit: ${GRAFANA_RAM:-512m}
     environment:
       GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
-      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-change_me_in_env}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Set GRAFANA_ADMIN_PASSWORD in .env}
       GF_SERVER_DOMAIN: ${GRAFANA_DOMAIN:-noc.netruners.ir}
       GF_SERVER_ROOT_URL: ${GRAFANA_ROOT_URL:-https://noc.netruners.ir}
       GF_USERS_ALLOW_SIGN_UP: "false"
       GF_SERVER_ENABLE_GZIP: "true"
-      GF_INSTALL_PLUGINS: ${GRAFANA_INSTALL_PLUGINS:-grafana-clickhouse-datasource}
+      GF_INSTALL_PLUGINS: ${GRAFANA_INSTALL_PLUGINS:-grafana-clickhouse-datasource,volkovlabs-echarts-panel ${BUSINESS_CHARTS_PLUGIN_VERSION:-7.3.0}}
+      GRAFANA_CH_PASSWORD: ${GRAFANA_CH_PASSWORD:?Set GRAFANA_CH_PASSWORD in .env}
+      TZ: UTC
     volumes:
       - grafana_data:/var/lib/grafana
       - ./05_api_grafana/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./05_api_grafana/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on:
+      clickhouse:
+        condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:3000/api/health || exit 1"]
+      test: ["CMD-SHELL", "(command -v curl >/dev/null && curl -fsS http://127.0.0.1:3000/api/health >/dev/null) || wget -q --spider http://127.0.0.1:3000/api/health || exit 1"]
       interval: 15s
       timeout: 5s
       retries: 5
-      start_period: 20s
+      start_period: 30s
 
-# Remaining services will be added via feature PRs:
-# - kafka (01_ingestion)
-# - spark (02_streaming / 03_batch_reconcile)
-# - clickhouse (04_storage)
-# - api (05_api_grafana)
+  # Single-node Kafka KRaft (01_ingestion)
+  kafka:
+    image: confluentinc/cp-kafka:7.6.0
+    hostname: kafka
+    container_name: cdr-kafka
+    user: "1000:1000"
+    restart: unless-stopped
+    networks:
+      - noc_net
+    ports:
+      - "127.0.0.1:9092:9092"
+    mem_limit: 1536m
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_HEAP_OPTS: "-Xms512m -Xmx1g"
+      CLUSTER_ID: "MkU3OEVBNTcwNTJENDM2Qk"
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "kafka-broker-api-versions --bootstrap-server localhost:9092"]
+      interval: 10s
+      timeout: 10s
+      retries: 5
+
+  # One-shot topic initializer (4 partitions, RF=1)
+  kafka-init:
+    image: confluentinc/cp-kafka:7.6.0
+    container_name: cdr-kafka-init
+    user: "1000:1000"
+    restart: "no"
+    networks:
+      - noc_net
+    depends_on:
+      kafka:
+        condition: service_healthy
+    entrypoint: /bin/bash
+    command: >
+      -c 'until kafka-topics --bootstrap-server kafka:9092 --list >/dev/null 2>&1; do sleep 2; done &&
+      kafka-topics --bootstrap-server kafka:9092 --create --if-not-exists --topic "${KAFKA_TOPIC:-telecom.cdr.raw}" --partitions 4 --replication-factor 1 --config retention.ms=-1 &&
+      kafka-topics --bootstrap-server kafka:9092 --describe --topic "${KAFKA_TOPIC:-telecom.cdr.raw}"'
+
+  # CDR Producer (01_ingestion, run on demand)
+  producer:
+    build:
+      context: ./01_ingestion
+      dockerfile: Dockerfile
+    container_name: cdr-producer
+    profiles: ["streaming"]
+    user: "1000:1000"
+    restart: "no"
+    networks:
+      - noc_net
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      KAFKA_TOPIC: ${KAFKA_TOPIC:-telecom.cdr.raw}
+    volumes:
+      - ${DATA_DIR:-./data}:/data:ro
+    depends_on:
+      kafka:
+        condition: service_healthy
+
+  # Spark Structured Streaming (02_streaming)
+  spark-streaming:
+    build:
+      context: ./02_streaming
+      dockerfile: Dockerfile
+    container_name: cdr-spark-streaming
+    profiles: ["streaming"]
+    user: "1000:1000"
+    restart: unless-stopped
+    networks:
+      - noc_net
+    mem_limit: 2560m
+    cpus: "2"
+    environment:
+      SPARK_DRIVER_MEMORY: ${SPARK_DRIVER_MEMORY:-1g}
+      SPARK_EXECUTOR_MEMORY: ${SPARK_EXECUTOR_MEMORY:-1g}
+      SPARK_SQL_SHUFFLE_PARTITIONS: ${SPARK_SQL_SHUFFLE_PARTITIONS:-8}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      KAFKA_TOPIC: ${KAFKA_TOPIC:-telecom.cdr.raw}
+      KAFKA_FAIL_ON_DATA_LOSS: ${KAFKA_FAIL_ON_DATA_LOSS:-true}
+      STARTING_OFFSETS: ${STARTING_OFFSETS:-earliest}
+      WATERMARK_DELAY: ${WATERMARK_DELAY:-5 minutes}
+      TRIGGER_INTERVAL: ${TRIGGER_INTERVAL:-10 seconds}
+      CHECKPOINT_LOCATION: /data/checkpoints/${DATASET_SCALE:-dev}/${CDR_RUN_ID:-dev-stream}
+      QUARANTINE_PATH: /data/quarantine/${DATASET_SCALE:-dev}/${CDR_RUN_ID:-dev-stream}
+      SINK: ${SINK:-clickhouse}
+      DATASET: ${DATASET_SCALE:-dev}
+      PUBLICATION_MODE: ${PUBLICATION_MODE:-performance}
+      WINDOW_PUBLISH_INTERVAL_SECONDS: ${WINDOW_PUBLISH_INTERVAL_SECONDS:-0}
+      CLICKHOUSE_HOST: ${CLICKHOUSE_HOST:-clickhouse}
+      CLICKHOUSE_PORT: ${CLICKHOUSE_PORT:-8123}
+      CLICKHOUSE_USER: ${STREAM_CH_USER:-stream_writer}
+      CLICKHOUSE_PASSWORD: ${STREAM_CH_PASSWORD:?Set STREAM_CH_PASSWORD in .env}
+      CLICKHOUSE_DATABASE: telecom_${DATASET_SCALE:-dev}
+      CDR_RUN_ID: ${CDR_RUN_ID:-dev-stream}
+      CDR_RAW_SHA256: ${CDR_RAW_SHA256:-}
+      CDR_INVENTORY_SHA256: ${CDR_INVENTORY_SHA256:-}
+      CDR_SCOPE_START: ${CDR_SCOPE_START:-}
+      CDR_SCOPE_END: ${CDR_SCOPE_END:-}
+      STREAM_SUMMARY_PATH: /data/output/stream_summary.json
+    volumes:
+      - spark_checkpoints:/data/checkpoints
+      - quarantine:/data/quarantine
+      - parquet_output:/data/output
+      - ${DATA_DIR:-./data}:/data/input:ro
+    depends_on:
+      clickhouse:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:4040/api/v1/applications || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+  # FastAPI NOC REST API (05_api_grafana)
+  api:
+    build:
+      context: ./05_api_grafana
+      dockerfile: Dockerfile
+    container_name: cdr-api
+    restart: unless-stopped
+    networks:
+      - noc_net
+    ports:
+      - "127.0.0.1:${API_HOST_PORT:-8000}:8000"
+    mem_limit: ${API_RAM:-256m}
+    environment:
+      DATASET_SCALE: ${DATASET_SCALE:-dev}
+      CLICKHOUSE_HOST: ${CLICKHOUSE_HOST:-clickhouse}
+      CLICKHOUSE_PORT: ${CLICKHOUSE_PORT:-8123}
+      CLICKHOUSE_USER: ${GRAFANA_CH_USER:-grafana_reader}
+      CLICKHOUSE_PASSWORD: ${GRAFANA_CH_PASSWORD:?Set GRAFANA_CH_PASSWORD in .env}
+      CLICKHOUSE_DATABASE: telecom_${DATASET_SCALE:-dev}
+      TZ: UTC
+    depends_on:
+      clickhouse:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8000/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  # Note (I-13 / I-14): Batch execution is intentionally NOT exposed as a direct root Compose
+  # service. Use `make batch DATASET=<dataset> RUN_ID=<run_id>` which orchestrates HDFS,
+  # Storage `manage.py batch`, and `03_batch_reconcile/compose.batch.yml`.
+
+  # Prometheus Monitoring Server (05_api_grafana / #53)
+  prometheus:
+    image: ${PROMETHEUS_IMAGE:-prom/prometheus:v2.55.1}
+    container_name: cdr-prometheus
+    restart: unless-stopped
+    networks:
+      - noc_net
+    ports:
+      - "127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"
+    mem_limit: 256m
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=${PROMETHEUS_RETENTION:-7d}
+      - --web.enable-lifecycle
+    volumes:
+      - ./05_api_grafana/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    depends_on:
+      - node-exporter
+      - cadvisor
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:9090/-/healthy || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  # Host metrics exporter (#53)
+  node-exporter:
+    image: ${NODE_EXPORTER_IMAGE:-prom/node-exporter:v1.8.2}
+    container_name: cdr-node-exporter
+    restart: unless-stopped
+    networks:
+      - noc_net
+    mem_limit: 64m
+    command:
+      - --path.procfs=/host/proc
+      - --path.sysfs=/host/sys
+      - --path.rootfs=/rootfs
+      - --collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc)($$|/)
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/rootfs:ro
+
+  # Container metrics exporter (#53)
+  cadvisor:
+    image: ${CADVISOR_IMAGE:-gcr.io/cadvisor/cadvisor:v0.49.1}
+    container_name: cdr-cadvisor
+    restart: unless-stopped
+    networks:
+      - noc_net
+    mem_limit: 128m
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+      - /dev/disk/:/dev/disk:ro
+
+  # Isolated PostgreSQL metadata DB for Apache Airflow (06_orchestration / #54)
+  airflow-postgres:
+    image: ${AIRFLOW_POSTGRES_IMAGE:-postgres:16-alpine}
+    container_name: cdr-airflow-postgres
+    profiles: ["airflow"]
+    restart: unless-stopped
+    networks:
+      - noc_net
+    mem_limit: 256m
+    environment:
+      POSTGRES_USER: ${AIRFLOW_POSTGRES_USER:-airflow}
+      POSTGRES_PASSWORD: ${AIRFLOW_POSTGRES_PASSWORD:-}
+      POSTGRES_DB: ${AIRFLOW_POSTGRES_DB:-airflow}
+    volumes:
+      - airflow_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+
+  # One-shot Airflow DB migration and admin user bootstrap (#54)
+  airflow-init:
+    image: ${AIRFLOW_IMAGE:-apache/airflow:2.10.4-python3.11}
+    container_name: cdr-airflow-init
+    profiles: ["airflow"]
+    restart: "no"
+    networks:
+      - noc_net
+    mem_limit: 512m
+    environment:
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+      AIRFLOW__CORE__LOAD_EXAMPLES: "False"
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${AIRFLOW_POSTGRES_USER:-airflow}:${AIRFLOW_POSTGRES_PASSWORD:-}@airflow-postgres:5432/${AIRFLOW_POSTGRES_DB:-airflow}
+      AIRFLOW__WEBSERVER__BASE_URL: ${AIRFLOW_BASE_URL:-https://airflow.netruners.ir}
+      AIRFLOW__WEBSERVER__ENABLE_PROXY_FIX: "True"
+      AIRFLOW__WEBSERVER__SECRET_KEY: ${AIRFLOW_SECRET_KEY:-}
+      AIRFLOW_POSTGRES_PASSWORD: ${AIRFLOW_POSTGRES_PASSWORD:-}
+      AIRFLOW_ADMIN_USER: ${AIRFLOW_ADMIN_USER:-admin}
+      AIRFLOW_ADMIN_PASSWORD: ${AIRFLOW_ADMIN_PASSWORD:-}
+      AIRFLOW_ADMIN_EMAIL: ${AIRFLOW_ADMIN_EMAIL:-noc-admin@netruners.ir}
+    depends_on:
+      airflow-postgres:
+        condition: service_healthy
+    entrypoint: /bin/bash
+    command:
+      - -c
+      - |
+        set -euo pipefail
+        if [ -z "$$AIRFLOW_POSTGRES_PASSWORD" ] || [ -z "$$AIRFLOW_ADMIN_PASSWORD" ]; then
+          echo "ERROR: Set AIRFLOW_POSTGRES_PASSWORD and AIRFLOW_ADMIN_PASSWORD in .env before starting Airflow." >&2
+          exit 1
+        fi
+        airflow db migrate
+        airflow users create \
+          --username "$$AIRFLOW_ADMIN_USER" \
+          --firstname NOC \
+          --lastname Admin \
+          --role Admin \
+          --email "$$AIRFLOW_ADMIN_EMAIL" \
+          --password "$$AIRFLOW_ADMIN_PASSWORD" || true
+
+  # Apache Airflow Webserver (127.0.0.1:8080 behind Nginx airflow.netruners.ir) (#54)
+  airflow-webserver:
+    image: ${AIRFLOW_IMAGE:-apache/airflow:2.10.4-python3.11}
+    container_name: cdr-airflow-webserver
+    profiles: ["airflow"]
+    restart: unless-stopped
+    networks:
+      - noc_net
+    ports:
+      - "127.0.0.1:${AIRFLOW_HOST_PORT:-8080}:8080"
+    mem_limit: ${AIRFLOW_WEBSERVER_RAM:-768m}
+    environment:
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+      AIRFLOW__CORE__LOAD_EXAMPLES: "False"
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${AIRFLOW_POSTGRES_USER:-airflow}:${AIRFLOW_POSTGRES_PASSWORD:-}@airflow-postgres:5432/${AIRFLOW_POSTGRES_DB:-airflow}
+      AIRFLOW__WEBSERVER__BASE_URL: ${AIRFLOW_BASE_URL:-https://airflow.netruners.ir}
+      AIRFLOW__WEBSERVER__ENABLE_PROXY_FIX: "True"
+      AIRFLOW__WEBSERVER__SECRET_KEY: ${AIRFLOW_SECRET_KEY:-}
+      CDR_REPO_ROOT: /opt/telecom-cdr-noc
+      AIRFLOW_CDR_SCHEDULE: ${AIRFLOW_CDR_SCHEDULE:-}
+      TZ: UTC
+    volumes:
+      - ./06_orchestration/dags:/opt/airflow/dags:ro
+      - airflow_logs:/opt/airflow/logs
+      - .:/opt/telecom-cdr-noc
+    command: webserver
+    depends_on:
+      airflow-postgres:
+        condition: service_healthy
+      airflow-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/health || exit 1"]
+      interval: 20s
+      timeout: 10s
+      retries: 5
+      start_period: 45s
+
+  # Apache Airflow Scheduler (LocalExecutor) (#54)
+  airflow-scheduler:
+    image: ${AIRFLOW_IMAGE:-apache/airflow:2.10.4-python3.11}
+    container_name: cdr-airflow-scheduler
+    profiles: ["airflow"]
+    restart: unless-stopped
+    networks:
+      - noc_net
+    mem_limit: ${AIRFLOW_SCHEDULER_RAM:-768m}
+    environment:
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+      AIRFLOW__CORE__LOAD_EXAMPLES: "False"
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${AIRFLOW_POSTGRES_USER:-airflow}:${AIRFLOW_POSTGRES_PASSWORD:-}@airflow-postgres:5432/${AIRFLOW_POSTGRES_DB:-airflow}
+      AIRFLOW__WEBSERVER__BASE_URL: ${AIRFLOW_BASE_URL:-https://airflow.netruners.ir}
+      AIRFLOW__WEBSERVER__ENABLE_PROXY_FIX: "True"
+      AIRFLOW__WEBSERVER__SECRET_KEY: ${AIRFLOW_SECRET_KEY:-}
+      CDR_REPO_ROOT: /opt/telecom-cdr-noc
+      AIRFLOW_CDR_SCHEDULE: ${AIRFLOW_CDR_SCHEDULE:-}
+      TZ: UTC
+    volumes:
+      - ./06_orchestration/dags:/opt/airflow/dags:ro
+      - airflow_logs:/opt/airflow/logs
+      - .:/opt/telecom-cdr-noc
+    command: scheduler
+    depends_on:
+      airflow-postgres:
+        condition: service_healthy
+      airflow-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "airflow jobs check --job-type SchedulerJob --hostname \"$$(hostname)\""]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 45s

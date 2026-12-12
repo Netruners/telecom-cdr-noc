@@ -1,0 +1,11 @@
+# Netrunners Telecom CDR NOC — Code Ownership
+* @amin-khademi
+
+/01_ingestion/      @nikanmafaheri @amin-khademi
+/02_streaming/      @nikanmafaheri @amin-khademi
+/03_batch_reconcile/ @amin-khademi
+/04_storage/        @mehrdad-saljoughi @amin-khademi
+/05_api_grafana/    @mehrdad-saljoughi @amin-khademi
+/scripts/           @amin-khademi @mehrdad-saljoughi
+/tests/             @amin-khademi
+/.github/           @amin-khademi
