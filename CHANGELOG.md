@@ -4,6 +4,15 @@ All notable changes to this project are documented in this file in reverse chron
 
 ---
 
+## `feat/56-api-nginx-ssl` — Issue `#56`
+- **Date:** `2026-12-13 00:43 +03:30`
+- **Author:** `amin-khademi`
+### Added
+- **FastAPI & Grafana Nginx Configs (`05_api_grafana/nginx/api.netruners.ir.conf`, `05_api_grafana/nginx/noc.netruners.ir.conf`):** Added reverse proxy config for `https://api.netruners.ir` (`proxy_pass http://127.0.0.1:8000`, public `/metrics` blocked with `403`, security headers) and versioned reference config for `https://noc.netruners.ir` (with Grafana Live WebSocket support).
+- **Unified Subdomain Deployment Guide (`docs/deployment/api-nginx.md`):** Documented DNS (`A` record, DNS-only), one-shot Nginx + `htpasswd` + Certbot TLS setup for all 4 subdomains (`noc`, `api`, `prom`, `airflow`), and post-deploy `curl`/`ufw` verification.
+
+---
+
 ## `feat/54-airflow-orchestration` — Issue `#54`
 - **Date:** `2026-12-13 00:23 +03:30`
 - **Author:** `amin-khademi`
