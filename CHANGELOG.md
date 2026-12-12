@@ -4,6 +4,18 @@ All notable changes to this project are documented in this file in reverse chron
 
 ---
 
+## `fix/61-integration-review-fixes` — Issue `#61`
+- **Date:** `2026-12-12 22:59 +03:30`
+- **Author:** `mehrdad-saljoughi` & `amin-khademi`
+### Fixed & Changed
+- **Streaming Closed-Window Publication, Pre-Watermark Audit & Memory Safety (`02_streaming/streaming/`):** Added SQLite-backed `ClosedWindowBuffer` (`buffer.py`) to publish only closed 1-minute windows (`window_end <= watermark`) with stable `publication_id` and configurable `demo`/`performance` pacing (`I-01`, `I-11`, `I-12`); added idempotent pre-watermark `StreamAuditStore` (`audit.py`) and independent `cdr_audit` query (`I-07`); replaced `toPandas()` with `toLocalIterator()` + 2,000-row chunked inserts (`I-09`); enabled `KAFKA_FAIL_ON_DATA_LOSS=true` (`I-05`), auto-computed snapshot SHA-256 fallbacks in `stream_summary.json` (`I-02`), delegated `pipeline_metrics` writes to `manage.py reconcile` (`I-08`), and enforced `DATASET`/`CLICKHOUSE_DATABASE` consistency (`I-16`).
+- **Managed Streaming & Batch/HDFS Lifecycle Launchers (`scripts/infra/stream_run.py`, `scripts/infra/run_batch.sh`, `scripts/batch/run_batch_container.sh`, `Makefile`):** Added `make stream` / `make finish-streaming` to register runs via `manage.py new-stream`, isolate per-run Kafka topics and Spark checkpoints, freeze final broker end-offsets, and gracefully drain/stop before emitting `stream_summary.json` (`I-03`, `I-04`, `I-06`, `I-17`); removed parallel `batch` service from root `docker-compose.yml` and added `make batch` routing strictly through HDFS readiness + `manage.py batch` + `03_batch_reconcile/compose.batch.yml` (`I-13`, `I-14`, `I-15`).
+- **Ordered Initialization, Fail-Closed Secrets & CI/CD (`scripts/infra/up.sh`, `docker-compose.yml`, `.github/workflows/{ci,deploy}.yml`):** Replaced insecure `:-change_me_in_env` password defaults with required `${VAR:?...}` variables (`I-20`); updated `make up` / `scripts/infra/up.sh` and `deploy.yml` to enforce ClickHouse authenticated SQL ping, `manage.py init`, and dataset inventory loading before starting dependent services (`I-18`, `I-19`).
+- **API Filters & Alert Counts (`05_api_grafana/api/app.py`, `tests/api/test_api.py`):** Defaulted `dataset` from `DATASET_SCALE` (`I-16`), applied `cell_id` filter to `region_summary` (`I-22`), and fixed `active_count` vs `returned_cell_count` in `/api/v1/alerts` (`I-23`).
+- **Health Script, Business Charts & Docs (`scripts/infra/health.sh`, `.env.example`, `README.md`, `docs/storage/README.md`):** Replaced `source .env` in `health.sh` with safe Python dotenv parsing (`I-21`), defaulted `SINK=clickhouse` (`I-10`), added `volkovlabs-echarts-panel 7.3.0` auto-install to Grafana (`I-24`), updated root `README.md` (`I-25`), and added `docs/storage/README.md` index (`I-26`).
+
+---
+
 ## `perf/51-standard-1m-benchmark-rca` — Issue `#51`
 - **Date:** `2026-12-12 02:19 +03:30`
 - **Author:** `amin-khademi` & `mehrdad-saljoughi`

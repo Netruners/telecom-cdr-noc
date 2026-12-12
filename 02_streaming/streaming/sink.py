@@ -1,13 +1,15 @@
 """
 Sink interface for writing CDR streaming events and pipeline metrics.
 Implementations: ClickHouse (v1.7 cdr_clean_stream + stream_progress + pipeline_metrics), Parquet, Console.
+Uses streaming toLocalIterator() + chunked inserts (no driver toPandas() OOM, I-09).
 """
 
 import logging
 import os
 import time
 from abc import ABC, abstractmethod
-from typing import Any, Dict, List
+from datetime import datetime, timezone
+from typing import Any, Dict, Iterable, List, Tuple
 
 from pyspark.sql import DataFrame
 from pyspark.sql.functions import lit
@@ -16,13 +18,30 @@ from streaming.schema import CDR_CLEAN_STREAM_COLS, PIPELINE_STATS_SCHEMA
 
 logger = logging.getLogger(__name__)
 
+CHUNK_SIZE = int(os.getenv("CH_INSERT_CHUNK_SIZE", "2000"))
+
+
+def _to_naive_utc(val: Any) -> datetime:
+    if isinstance(val, str):
+        dt = datetime.fromisoformat(val.replace("Z", "+00:00"))
+    else:
+        dt = val
+    if dt.tzinfo is not None:
+        return dt.astimezone(timezone.utc).replace(tzinfo=None)
+    return dt
+
 
 class Sink(ABC):
     """Abstract sink interface for Data Contract v1.7."""
 
     @abstractmethod
     def write_events(self, df: DataFrame, batch_id: int) -> None:
-        """Write clean events to cdr_clean_stream and advance stream_progress."""
+        """Write clean events DataFrame to cdr_clean_stream and advance stream_progress."""
+        pass
+
+    @abstractmethod
+    def write_event_rows(self, rows: Iterable[Tuple[Any, ...]], batch_id: int) -> None:
+        """Write pre-materialized 9-field event tuples to cdr_clean_stream and advance stream_progress."""
         pass
 
     @abstractmethod
@@ -42,7 +61,7 @@ class Sink(ABC):
 
 
 class ClickHouseSink(Sink):
-    """ClickHouse sink using clickhouse-connect with exponential-backoff retry."""
+    """ClickHouse sink using clickhouse-connect with chunked inserts and exponential-backoff retry."""
 
     def __init__(self):
         import clickhouse_connect
@@ -91,26 +110,45 @@ class ClickHouseSink(Sink):
                     raise
                 time.sleep(delay)
 
-    def write_events(self, df: DataFrame, batch_id: int) -> None:
-        """Insert 11-column events into cdr_clean_stream, then advance stream_progress."""
-        row_count = 0
-        if not df.isEmpty():
-            payload = (
-                df.withColumn("run_id", lit(self.run_id))
-                .withColumn("batch_id", lit(int(batch_id)).cast("long"))
-                .select(*CDR_CLEAN_STREAM_COLS)
-            )
-            pdf = payload.toPandas()
-            if not pdf.empty:
-                for ts_col in ("start_ts", "end_ts", "window_start"):
-                    pdf[ts_col] = pdf[ts_col].dt.tz_localize(None)
-                pdf["batch_id"] = pdf["batch_id"].astype(int)
-                pdf["schema_version"] = pdf["schema_version"].astype(int)
-                data = pdf[CDR_CLEAN_STREAM_COLS].values.tolist()
-                row_count = len(data)
-                self._insert_with_retry("cdr_clean_stream", data, CDR_CLEAN_STREAM_COLS)
+    def _insert_in_chunks(self, rows_iter: Iterable[List[Any]]) -> int:
+        chunk: List[List[Any]] = []
+        total = 0
+        for row in rows_iter:
+            chunk.append(row)
+            if len(chunk) >= CHUNK_SIZE:
+                self._insert_with_retry("cdr_clean_stream", chunk, CDR_CLEAN_STREAM_COLS)
+                total += len(chunk)
+                chunk.clear()
+        if chunk:
+            self._insert_with_retry("cdr_clean_stream", chunk, CDR_CLEAN_STREAM_COLS)
+            total += len(chunk)
+        return total
 
-        # Advance stream_progress only after cdr_clean_stream insert succeeds
+    def write_events(self, df: DataFrame, batch_id: int) -> None:
+        """Stream 11-column events via toLocalIterator() in chunks, then advance stream_progress."""
+        payload = (
+            df.withColumn("run_id", lit(self.run_id))
+            .withColumn("batch_id", lit(int(batch_id)).cast("long"))
+            .select(*CDR_CLEAN_STREAM_COLS)
+        )
+
+        def _row_gen():
+            for r in payload.toLocalIterator():
+                yield [
+                    r.run_id,
+                    int(r.batch_id),
+                    r.event_id,
+                    r.subscriber_id,
+                    r.cell_id,
+                    r.region_id,
+                    _to_naive_utc(r.start_ts),
+                    _to_naive_utc(r.end_ts),
+                    _to_naive_utc(r.window_start),
+                    r.outcome,
+                    int(r.schema_version),
+                ]
+
+        row_count = self._insert_in_chunks(_row_gen())
         self._insert_with_retry(
             "stream_progress",
             [[self.run_id, int(batch_id)]],
@@ -121,8 +159,39 @@ class ClickHouseSink(Sink):
             batch_id, row_count, self.run_id,
         )
 
+    def write_event_rows(self, rows: Iterable[Tuple[Any, ...]], batch_id: int) -> None:
+        """Insert buffered 9-field event tuples in chunks, then advance stream_progress."""
+        bid = int(batch_id)
+
+        def _row_gen():
+            for r in rows:
+                yield [
+                    self.run_id,
+                    bid,
+                    r[0],
+                    r[1],
+                    r[2],
+                    r[3],
+                    _to_naive_utc(r[4]),
+                    _to_naive_utc(r[5]),
+                    _to_naive_utc(r[6]),
+                    r[7],
+                    int(r[8]),
+                ]
+
+        row_count = self._insert_in_chunks(_row_gen())
+        self._insert_with_retry(
+            "stream_progress",
+            [[self.run_id, bid]],
+            ["run_id", "published_batch_id"],
+        )
+        logger.info(
+            "Published batch %d: wrote %d closed-window events to cdr_clean_stream (run_id=%s)",
+            bid, row_count, self.run_id,
+        )
+
     def write_pipeline_stats(self, stats: Dict[str, Any]) -> None:
-        """Log per-batch streaming progress (ClickHouse summary is written to pipeline_metrics)."""
+        """Log per-batch streaming progress."""
         logger.info(
             "STATS | run_id=%s batch_id=%d input=%d valid=%d rejected=%d dup=%d lag=%d ms=%d",
             stats.get("run_id", self.run_id),
@@ -171,16 +240,32 @@ class ParquetSink(Sink):
 
     def write_events(self, df: DataFrame, batch_id: int) -> None:
         if df.isEmpty():
-            logger.debug("Batch %d: empty DataFrame, skipping Parquet write", batch_id)
             return
-
         payload = (
             df.withColumn("run_id", lit(self.run_id))
             .withColumn("batch_id", lit(int(batch_id)).cast("long"))
             .select(*CDR_CLEAN_STREAM_COLS)
         )
         payload.write.mode("append").partitionBy("cell_id").parquet(self.base_path)
-        logger.info("Batch %d: wrote events to Parquet at %s", batch_id, self.base_path)
+
+    def write_event_rows(self, rows: Iterable[Tuple[Any, ...]], batch_id: int) -> None:
+        rows_list = list(rows)
+        if not rows_list:
+            return
+        from pyspark.sql import SparkSession
+
+        spark = SparkSession.getActiveSession()
+        if spark:
+            data = [
+                (
+                    self.run_id, int(batch_id), r[0], r[1], r[2], r[3],
+                    _to_naive_utc(r[4]), _to_naive_utc(r[5]), _to_naive_utc(r[6]),
+                    r[7], int(r[8]),
+                )
+                for r in rows_list
+            ]
+            df = spark.createDataFrame(data, schema=CDR_CLEAN_STREAM_COLS)
+            df.write.mode("append").partitionBy("cell_id").parquet(self.base_path)
 
     def write_pipeline_stats(self, stats: Dict[str, Any]) -> None:
         logger.info(
@@ -213,7 +298,6 @@ class ParquetSink(Sink):
             }
             summary_df = spark.createDataFrame([row], schema=PIPELINE_STATS_SCHEMA)
             summary_df.write.mode("append").parquet(self.summary_path)
-            logger.info("Pipeline summary written to Parquet at %s", self.summary_path)
 
     def close(self) -> None:
         pass
@@ -228,13 +312,18 @@ class ConsoleSink(Sink):
 
     def write_events(self, df: DataFrame, batch_id: int) -> None:
         if df.isEmpty():
-            logger.info("Batch %d: empty result", batch_id)
             return
-
-        for row in df.collect():
+        for row in df.toLocalIterator():
             logger.info(
                 "EVENT | batch=%d event_id=%s cell_id=%s window=%s outcome=%s",
                 batch_id, row.event_id, row.cell_id, row.window_start, row.outcome,
+            )
+
+    def write_event_rows(self, rows: Iterable[Tuple[Any, ...]], batch_id: int) -> None:
+        for r in rows:
+            logger.info(
+                "EVENT | batch=%d event_id=%s cell_id=%s window=%s outcome=%s",
+                batch_id, r[0], r[2], r[6], r[7],
             )
 
     def write_pipeline_stats(self, stats: Dict[str, Any]) -> None:
@@ -268,7 +357,7 @@ class ConsoleSink(Sink):
 
 def get_sink() -> Sink:
     """Factory function to get sink implementation from env."""
-    sink_type = os.getenv("SINK", "parquet").lower()
+    sink_type = os.getenv("SINK", "clickhouse").lower()
     if sink_type == "clickhouse":
         return ClickHouseSink()
     if sink_type == "console":

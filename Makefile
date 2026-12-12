@@ -1,19 +1,36 @@
 # Telecom CDR NOC Pipeline - Makefile
 # Usage: make <target>
 
-.PHONY: up up-streaming down build produce produce-slow logs logs-all replay test status clean
+.PHONY: up up-streaming stream finish-streaming batch down build produce produce-slow logs logs-all replay test status clean
 
 DATASET ?= dev
+RUN_ID ?= $(DATASET)-$(shell date -u +%Y%m%dT%H%M%SZ)
 SINK ?= clickhouse
 DATA_DIR ?= ./data
+PUBLICATION_MODE ?= performance
+WINDOW_PUBLISH_INTERVAL_SECONDS ?= 0
+RATE ?= 0
 COMPOSE = docker compose
 
-# Start core services (ClickHouse + Grafana + Kafka + FastAPI)
+# Standard ordered startup with authenticated SQL ping, init, and inventory load (I-18, I-19)
 up:
-	$(COMPOSE) up -d clickhouse grafana kafka kafka-init api
-	$(COMPOSE) ps
+	DATASET=$(DATASET) DATA_DIR=$(DATA_DIR) bash scripts/infra/up.sh
 
-# Start streaming profile (Kafka + Spark Streaming + ClickHouse)
+# Managed streaming run: register run_id, per-run topic/checkpoint, produce, freeze offsets (I-03, I-17)
+stream:
+	python3 scripts/infra/stream_run.py start \
+		--dataset $(DATASET) --run-id $(RUN_ID) --data-dir $(DATA_DIR) \
+		--mode $(PUBLICATION_MODE) --publish-interval $(WINDOW_PUBLISH_INTERVAL_SECONDS) --rate $(RATE)
+
+# Graceful streaming shutdown after verifying frozen offsets on main + audit queries (I-04, I-06)
+finish-streaming:
+	python3 scripts/infra/stream_run.py finish --dataset $(DATASET) --run-id $(RUN_ID)
+
+# Official Batch & HDFS execution routed strictly through Storage manage.py batch (I-13, I-14, I-15)
+batch:
+	DATASET=$(DATASET) RUN_ID=$(RUN_ID) DATA_DIR=$(DATA_DIR) bash scripts/infra/run_batch.sh
+
+# Legacy low-level streaming profile startup (prefer `make stream` for managed runs)
 up-streaming:
 	SINK=$(SINK) DATASET_SCALE=$(DATASET) DATA_DIR=$(DATA_DIR) \
 		$(COMPOSE) --profile streaming up -d clickhouse kafka kafka-init spark-streaming
@@ -21,16 +38,16 @@ up-streaming:
 
 # Stop all services across profiles
 down:
-	$(COMPOSE) --profile streaming --profile batch down
+	$(COMPOSE) --profile streaming down
 
 # Build all service images
 build:
-	$(COMPOSE) --profile streaming --profile batch build
+	$(COMPOSE) --profile streaming build
 
 # Produce dataset records to Kafka
 produce:
 	DATA_DIR=$(DATA_DIR) $(COMPOSE) --profile streaming run --rm producer \
-		--file /data/$(DATASET)/cdr.jsonl.gz --rate 0
+		--file /data/$(DATASET)/cdr.jsonl.gz --rate $(RATE)
 
 # Produce with rate limit
 produce-slow:
@@ -59,7 +76,7 @@ test:
 		-e PYTHONPATH=/work:/work/02_streaming:/work/03_batch_reconcile telecom-cdr-noc-spark-streaming tests/streaming/ tests/batch/ -v
 
 status:
-	$(COMPOSE) --profile streaming --profile batch ps
+	$(COMPOSE) --profile streaming ps
 
 clean:
-	$(COMPOSE) --profile streaming --profile batch down -v
+	$(COMPOSE) --profile streaming down -v
