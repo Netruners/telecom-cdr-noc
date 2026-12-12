@@ -4,6 +4,16 @@ All notable changes to this project are documented in this file in reverse chron
 
 ---
 
+## `feat/52-grafana-dashboards-deploy` — Issue `#52`
+- **Date:** `2026-12-13 01:01 +03:30`
+- **Author:** `amin-khademi` & `mehrdad-saljoughi`
+### Added & Verified
+- **Provisioned Grafana v2 Dashboards (`05_api_grafana/grafana/dashboards/`):** Normalized and provisioned `cdr-management-v2.json` (`Telecom Network Management — CDR v1.7`, with `volkovlabs-echarts-panel 7.3.0` Business Charts) and `cdr-noc-live-v2.json` (`NOC Live Monitoring — CDR v1.7`), remapping all datasource UIDs to `ch-telecom` and removing `- TEST` suffixes.
+- **Live Grafana 13.3.1 Verification:** Confirmed all 6 dashboards load cleanly under `Telecom NOC`, both datasources (`ClickHouse-Telecom` `uid: ch-telecom` health HTTP `200 OK` and `Prometheus-NOC` `uid: prometheus`) are provisioned, and both plugins (`grafana-clickhouse-datasource 4.25.0`, `volkovlabs-echarts-panel 7.3.0`) are enabled.
+- **Automated Dashboard Validation (`tests/api/test_grafana_dashboards.py`):** Added unit test enforcing valid JSON, unique UIDs, clean titles, and provisioned datasource UIDs (`ch-telecom`, `prometheus`).
+
+---
+
 ## `feat/56-api-nginx-ssl` — Issue `#56`
 - **Date:** `2026-12-13 00:43 +03:30`
 - **Author:** `amin-khademi`
