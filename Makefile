@@ -30,6 +30,11 @@ finish-streaming:
 batch:
 	DATASET=$(DATASET) RUN_ID=$(RUN_ID) DATA_DIR=$(DATA_DIR) bash scripts/infra/run_batch.sh
 
+# Start optional Apache Airflow orchestration profile (LocalExecutor + Postgres 16) (#54)
+up-airflow:
+	$(COMPOSE) --profile airflow up -d airflow-postgres airflow-init airflow-webserver airflow-scheduler
+	$(COMPOSE) --profile airflow ps
+
 # Legacy low-level streaming profile startup (prefer `make stream` for managed runs)
 up-streaming:
 	SINK=$(SINK) DATASET_SCALE=$(DATASET) DATA_DIR=$(DATA_DIR) \
@@ -38,7 +43,7 @@ up-streaming:
 
 # Stop all services across profiles
 down:
-	$(COMPOSE) --profile streaming down
+	$(COMPOSE) --profile streaming --profile airflow down
 
 # Build all service images
 build:
