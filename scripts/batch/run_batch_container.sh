@@ -71,15 +71,22 @@ mkdir -p "$ROOT/runtime/reports"
 
 # Use the ClickHouse service address inside Docker.
 export CH_HTTP_URL="${BATCH_CH_HTTP_URL:-http://clickhouse:8123}"
+export CDR_SILVER_ROOT="${CDR_SILVER_ROOT:-hdfs://namenode:8020/cdr/silver}"
+
+ENV_FILE="$ROOT/../.env"
+if [[ ! -f "$ENV_FILE" ]]; then
+    ENV_FILE="$ROOT/../.env.example"
+fi
 
 cd "$ROOT"
 
 echo "Starting Docker Batch execution."
 echo "Dataset: $CDR_DATASET"
 echo "Run ID: $CDR_RUN_ID"
+echo "Silver Root: $CDR_SILVER_ROOT"
 
 exec docker compose \
     --project-name cdr-batch \
-    --env-file "$ROOT/../.env.example" \
+    --env-file "$ENV_FILE" \
     -f "$ROOT/compose.batch.yml" \
     run --rm -T --no-deps batch

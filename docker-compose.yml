@@ -29,7 +29,7 @@ services:
         hard: 262144
     environment:
       CLICKHOUSE_USER: ${CLICKHOUSE_USER:-noc_admin}
-      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-change_me_in_env}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?Set CLICKHOUSE_PASSWORD in .env}
       CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
       TZ: UTC
     volumes:
@@ -54,13 +54,13 @@ services:
     mem_limit: ${GRAFANA_RAM:-512m}
     environment:
       GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
-      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-change_me_in_env}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Set GRAFANA_ADMIN_PASSWORD in .env}
       GF_SERVER_DOMAIN: ${GRAFANA_DOMAIN:-noc.netruners.ir}
       GF_SERVER_ROOT_URL: ${GRAFANA_ROOT_URL:-https://noc.netruners.ir}
       GF_USERS_ALLOW_SIGN_UP: "false"
       GF_SERVER_ENABLE_GZIP: "true"
-      GF_INSTALL_PLUGINS: ${GRAFANA_INSTALL_PLUGINS:-grafana-clickhouse-datasource}
-      GRAFANA_CH_PASSWORD: ${GRAFANA_CH_PASSWORD:-change_me_in_env}
+      GF_INSTALL_PLUGINS: ${GRAFANA_INSTALL_PLUGINS:-grafana-clickhouse-datasource,volkovlabs-echarts-panel ${BUSINESS_CHARTS_PLUGIN_VERSION:-7.3.0}}
+      GRAFANA_CH_PASSWORD: ${GRAFANA_CH_PASSWORD:?Set GRAFANA_CH_PASSWORD in .env}
       TZ: UTC
     volumes:
       - grafana_data:/var/lib/grafana
@@ -167,19 +167,26 @@ services:
       SPARK_SQL_SHUFFLE_PARTITIONS: ${SPARK_SQL_SHUFFLE_PARTITIONS:-8}
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       KAFKA_TOPIC: ${KAFKA_TOPIC:-telecom.cdr.raw}
+      KAFKA_FAIL_ON_DATA_LOSS: ${KAFKA_FAIL_ON_DATA_LOSS:-true}
       STARTING_OFFSETS: ${STARTING_OFFSETS:-earliest}
       WATERMARK_DELAY: ${WATERMARK_DELAY:-5 minutes}
       TRIGGER_INTERVAL: ${TRIGGER_INTERVAL:-10 seconds}
-      CHECKPOINT_LOCATION: /data/checkpoints
-      QUARANTINE_PATH: /data/quarantine
-      SINK: ${SINK:-parquet}
+      CHECKPOINT_LOCATION: /data/checkpoints/${DATASET_SCALE:-dev}/${CDR_RUN_ID:-dev-stream}
+      QUARANTINE_PATH: /data/quarantine/${DATASET_SCALE:-dev}/${CDR_RUN_ID:-dev-stream}
+      SINK: ${SINK:-clickhouse}
       DATASET: ${DATASET_SCALE:-dev}
+      PUBLICATION_MODE: ${PUBLICATION_MODE:-performance}
+      WINDOW_PUBLISH_INTERVAL_SECONDS: ${WINDOW_PUBLISH_INTERVAL_SECONDS:-0}
       CLICKHOUSE_HOST: ${CLICKHOUSE_HOST:-clickhouse}
       CLICKHOUSE_PORT: ${CLICKHOUSE_PORT:-8123}
       CLICKHOUSE_USER: ${STREAM_CH_USER:-stream_writer}
-      CLICKHOUSE_PASSWORD: ${STREAM_CH_PASSWORD:-change_me_in_env}
-      CLICKHOUSE_DATABASE: ${CLICKHOUSE_DATABASE:-telecom_dev}
+      CLICKHOUSE_PASSWORD: ${STREAM_CH_PASSWORD:?Set STREAM_CH_PASSWORD in .env}
+      CLICKHOUSE_DATABASE: telecom_${DATASET_SCALE:-dev}
       CDR_RUN_ID: ${CDR_RUN_ID:-dev-stream}
+      CDR_RAW_SHA256: ${CDR_RAW_SHA256:-}
+      CDR_INVENTORY_SHA256: ${CDR_INVENTORY_SHA256:-}
+      CDR_SCOPE_START: ${CDR_SCOPE_START:-}
+      CDR_SCOPE_END: ${CDR_SCOPE_END:-}
       STREAM_SUMMARY_PATH: /data/output/stream_summary.json
     volumes:
       - spark_checkpoints:/data/checkpoints
@@ -213,11 +220,12 @@ services:
       - "127.0.0.1:${API_HOST_PORT:-8000}:8000"
     mem_limit: ${API_RAM:-256m}
     environment:
+      DATASET_SCALE: ${DATASET_SCALE:-dev}
       CLICKHOUSE_HOST: ${CLICKHOUSE_HOST:-clickhouse}
       CLICKHOUSE_PORT: ${CLICKHOUSE_PORT:-8123}
       CLICKHOUSE_USER: ${GRAFANA_CH_USER:-grafana_reader}
-      CLICKHOUSE_PASSWORD: ${GRAFANA_CH_PASSWORD:-change_me_in_env}
-      CLICKHOUSE_DATABASE: ${CLICKHOUSE_DATABASE:-telecom_dev}
+      CLICKHOUSE_PASSWORD: ${GRAFANA_CH_PASSWORD:?Set GRAFANA_CH_PASSWORD in .env}
+      CLICKHOUSE_DATABASE: telecom_${DATASET_SCALE:-dev}
       TZ: UTC
     depends_on:
       clickhouse:
@@ -229,52 +237,6 @@ services:
       retries: 5
       start_period: 15s
 
-  # Spark Batch & Reconciliation Stage (03_batch_reconcile, run on demand)
-  batch:
-    build:
-      context: ./03_batch_reconcile
-      dockerfile: Dockerfile
-    container_name: cdr-batch
-    profiles: ["batch"]
-    restart: "no"
-    working_dir: /opt/cdr-batch
-    networks:
-      - noc_net
-    environment:
-      TZ: UTC
-      CDR_DATASET: ${DATASET_SCALE:-dev}
-      CDR_DB: ${CLICKHOUSE_DATABASE:-telecom_dev}
-      CDR_RUN_ID: ${CDR_RUN_ID:-dev-batch}
-      CDR_RAW_PATH: /input/${DATASET_SCALE:-dev}/${CDR_RAW_FILENAME:-cdr.jsonl.gz}
-      CDR_INVENTORY_PATH: /input/${DATASET_SCALE:-dev}/cell_inventory.csv
-      CDR_RAW_SHA256: ${CDR_RAW_SHA256:-}
-      CDR_INVENTORY_SHA256: ${CDR_INVENTORY_SHA256:-}
-      CDR_SCOPE_START: ${CDR_SCOPE_START:-2026-01-01T00:00:00Z}
-      CDR_SCOPE_END: ${CDR_SCOPE_END:-2026-01-01T00:20:00Z}
-      CDR_SUMMARY: /opt/cdr-batch/reports/summary.json
-      CH_HTTP_URL: http://clickhouse:8123
-      CH_USER: ${BATCH_CH_USER:-batch_writer}
-      CH_PASSWORD: ${BATCH_CH_PASSWORD:-change_me_in_env}
-    volumes:
-      - ${DATA_DIR:-./data}:/input:ro
-      - ./03_batch_reconcile/runtime/data:/opt/cdr-batch/data
-      - ./03_batch_reconcile/runtime/reports:/opt/cdr-batch/reports
-      - ./03_batch_reconcile/config/hadoop:/opt/hadoop-conf:ro
-    depends_on:
-      clickhouse:
-        condition: service_healthy
-    command:
-      - --work-root
-      - /opt/cdr-batch
-      - --silver-root
-      - /opt/cdr-batch/data/silver
-      - --jdbc-jar
-      - /opt/cdr-batch/jars/clickhouse-jdbc-all-0.9.5.jar
-      - --master
-      - local[2]
-      - --shuffle-partitions
-      - "4"
-      - --batch-size
-      - "10000"
-      - --write-partitions
-      - "2"
+  # Note (I-13 / I-14): Batch execution is intentionally NOT exposed as a direct root Compose
+  # service. Use `make batch DATASET=<dataset> RUN_ID=<run_id>` which orchestrates HDFS,
+  # Storage `manage.py batch`, and `03_batch_reconcile/compose.batch.yml`.
