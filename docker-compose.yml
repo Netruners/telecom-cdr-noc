@@ -11,6 +11,8 @@ volumes:
   quarantine:
   parquet_output:
   prometheus_data:
+  airflow_postgres_data:
+  airflow_logs:
 
 services:
   # ClickHouse OLAP Storage (04_storage)
@@ -302,3 +304,140 @@ services:
       - /sys:/sys:ro
       - /var/lib/docker/:/var/lib/docker:ro
       - /dev/disk/:/dev/disk:ro
+
+  # Isolated PostgreSQL metadata DB for Apache Airflow (06_orchestration / #54)
+  airflow-postgres:
+    image: ${AIRFLOW_POSTGRES_IMAGE:-postgres:16-alpine}
+    container_name: cdr-airflow-postgres
+    profiles: ["airflow"]
+    restart: unless-stopped
+    networks:
+      - noc_net
+    mem_limit: 256m
+    environment:
+      POSTGRES_USER: ${AIRFLOW_POSTGRES_USER:-airflow}
+      POSTGRES_PASSWORD: ${AIRFLOW_POSTGRES_PASSWORD:-}
+      POSTGRES_DB: ${AIRFLOW_POSTGRES_DB:-airflow}
+    volumes:
+      - airflow_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+
+  # One-shot Airflow DB migration and admin user bootstrap (#54)
+  airflow-init:
+    image: ${AIRFLOW_IMAGE:-apache/airflow:2.10.4-python3.11}
+    container_name: cdr-airflow-init
+    profiles: ["airflow"]
+    restart: "no"
+    networks:
+      - noc_net
+    mem_limit: 512m
+    environment:
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+      AIRFLOW__CORE__LOAD_EXAMPLES: "False"
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${AIRFLOW_POSTGRES_USER:-airflow}:${AIRFLOW_POSTGRES_PASSWORD:-}@airflow-postgres:5432/${AIRFLOW_POSTGRES_DB:-airflow}
+      AIRFLOW__WEBSERVER__BASE_URL: ${AIRFLOW_BASE_URL:-https://airflow.netruners.ir}
+      AIRFLOW__WEBSERVER__ENABLE_PROXY_FIX: "True"
+      AIRFLOW__WEBSERVER__SECRET_KEY: ${AIRFLOW_SECRET_KEY:-}
+      AIRFLOW_POSTGRES_PASSWORD: ${AIRFLOW_POSTGRES_PASSWORD:-}
+      AIRFLOW_ADMIN_USER: ${AIRFLOW_ADMIN_USER:-admin}
+      AIRFLOW_ADMIN_PASSWORD: ${AIRFLOW_ADMIN_PASSWORD:-}
+      AIRFLOW_ADMIN_EMAIL: ${AIRFLOW_ADMIN_EMAIL:-noc-admin@netruners.ir}
+    depends_on:
+      airflow-postgres:
+        condition: service_healthy
+    entrypoint: /bin/bash
+    command:
+      - -c
+      - |
+        set -euo pipefail
+        if [ -z "$$AIRFLOW_POSTGRES_PASSWORD" ] || [ -z "$$AIRFLOW_ADMIN_PASSWORD" ]; then
+          echo "ERROR: Set AIRFLOW_POSTGRES_PASSWORD and AIRFLOW_ADMIN_PASSWORD in .env before starting Airflow." >&2
+          exit 1
+        fi
+        airflow db migrate
+        airflow users create \
+          --username "$$AIRFLOW_ADMIN_USER" \
+          --firstname NOC \
+          --lastname Admin \
+          --role Admin \
+          --email "$$AIRFLOW_ADMIN_EMAIL" \
+          --password "$$AIRFLOW_ADMIN_PASSWORD" || true
+
+  # Apache Airflow Webserver (127.0.0.1:8080 behind Nginx airflow.netruners.ir) (#54)
+  airflow-webserver:
+    image: ${AIRFLOW_IMAGE:-apache/airflow:2.10.4-python3.11}
+    container_name: cdr-airflow-webserver
+    profiles: ["airflow"]
+    restart: unless-stopped
+    networks:
+      - noc_net
+    ports:
+      - "127.0.0.1:${AIRFLOW_HOST_PORT:-8080}:8080"
+    mem_limit: ${AIRFLOW_WEBSERVER_RAM:-768m}
+    environment:
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+      AIRFLOW__CORE__LOAD_EXAMPLES: "False"
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${AIRFLOW_POSTGRES_USER:-airflow}:${AIRFLOW_POSTGRES_PASSWORD:-}@airflow-postgres:5432/${AIRFLOW_POSTGRES_DB:-airflow}
+      AIRFLOW__WEBSERVER__BASE_URL: ${AIRFLOW_BASE_URL:-https://airflow.netruners.ir}
+      AIRFLOW__WEBSERVER__ENABLE_PROXY_FIX: "True"
+      AIRFLOW__WEBSERVER__SECRET_KEY: ${AIRFLOW_SECRET_KEY:-}
+      CDR_REPO_ROOT: /opt/telecom-cdr-noc
+      AIRFLOW_CDR_SCHEDULE: ${AIRFLOW_CDR_SCHEDULE:-}
+      TZ: UTC
+    volumes:
+      - ./06_orchestration/dags:/opt/airflow/dags:ro
+      - airflow_logs:/opt/airflow/logs
+      - .:/opt/telecom-cdr-noc
+    command: webserver
+    depends_on:
+      airflow-postgres:
+        condition: service_healthy
+      airflow-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/health || exit 1"]
+      interval: 20s
+      timeout: 10s
+      retries: 5
+      start_period: 45s
+
+  # Apache Airflow Scheduler (LocalExecutor) (#54)
+  airflow-scheduler:
+    image: ${AIRFLOW_IMAGE:-apache/airflow:2.10.4-python3.11}
+    container_name: cdr-airflow-scheduler
+    profiles: ["airflow"]
+    restart: unless-stopped
+    networks:
+      - noc_net
+    mem_limit: ${AIRFLOW_SCHEDULER_RAM:-768m}
+    environment:
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+      AIRFLOW__CORE__LOAD_EXAMPLES: "False"
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${AIRFLOW_POSTGRES_USER:-airflow}:${AIRFLOW_POSTGRES_PASSWORD:-}@airflow-postgres:5432/${AIRFLOW_POSTGRES_DB:-airflow}
+      AIRFLOW__WEBSERVER__BASE_URL: ${AIRFLOW_BASE_URL:-https://airflow.netruners.ir}
+      AIRFLOW__WEBSERVER__ENABLE_PROXY_FIX: "True"
+      AIRFLOW__WEBSERVER__SECRET_KEY: ${AIRFLOW_SECRET_KEY:-}
+      CDR_REPO_ROOT: /opt/telecom-cdr-noc
+      AIRFLOW_CDR_SCHEDULE: ${AIRFLOW_CDR_SCHEDULE:-}
+      TZ: UTC
+    volumes:
+      - ./06_orchestration/dags:/opt/airflow/dags:ro
+      - airflow_logs:/opt/airflow/logs
+      - .:/opt/telecom-cdr-noc
+    command: scheduler
+    depends_on:
+      airflow-postgres:
+        condition: service_healthy
+      airflow-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "airflow jobs check --job-type SchedulerJob --hostname \"$$(hostname)\""]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 45s

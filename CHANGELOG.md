@@ -4,6 +4,16 @@ All notable changes to this project are documented in this file in reverse chron
 
 ---
 
+## `feat/54-airflow-orchestration` — Issue `#54`
+- **Date:** `2026-12-13 00:23 +03:30`
+- **Author:** `amin-khademi`
+### Added
+- **Apache Airflow (`docker-compose.yml`, `.env.example`, `Makefile`):** Added `airflow-postgres` (`postgres:16-alpine`), `airflow-init`, `airflow-webserver` (`127.0.0.1:8080:8080`), and `airflow-scheduler` (`LocalExecutor`) under `profiles: ["airflow"]` on `noc_net` with `AIRFLOW__WEBSERVER__BASE_URL=https://airflow.netruners.ir`, `AIRFLOW__WEBSERVER__ENABLE_PROXY_FIX=True`, and `AIRFLOW__CORE__LOAD_EXAMPLES=False`.
+- **Batch/Reconcile DAG (`06_orchestration/dags/cdr_batch_reconcile_dag.py`, `tests/orchestration/test_airflow_dag.py`, `06_orchestration/README.md`):** Implemented 4-stage DAG (`check_clickhouse_readiness -> run_batch_and_hdfs -> run_reconciliation -> verify_stack_health`) with unit tests.
+- **Nginx & SSL (`05_api_grafana/nginx/airflow.netruners.ir.conf`, `docs/deployment/airflow-nginx.md`):** Added Nginx reverse proxy config and DNS (`A` record, DNS-only) + Certbot SSL deployment guide for `https://airflow.netruners.ir`.
+
+---
+
 ## `feat/53-prometheus-monitoring` — Issue `#53`
 - **Date:** `2026-12-13 00:02 +03:30`
 - **Author:** `amin-khademi`
