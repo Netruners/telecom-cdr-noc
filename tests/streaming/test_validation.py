@@ -202,8 +202,9 @@ def test_inactive_cell_rejected(spark, tmp_path):
     assert quarantine_df.collect()[0].reason == "unknown_or_inactive_cell"
 
 
-def test_pipeline_stats_listener_and_stream_summary(tmp_path):
+def test_pipeline_stats_listener_and_stream_summary(tmp_path, monkeypatch):
     """PipelineStatsListener tracks real counts and writes manage.py-compatible stream_summary.json."""
+    monkeypatch.setenv("STREAM_WRITE_PIPELINE_METRICS", "true")
     recorded = {}
 
     class DummySink:
@@ -253,6 +254,63 @@ def test_pipeline_stats_listener_and_stream_summary(tmp_path):
     assert loaded["target_offsets"] == {"telecom.cdr.raw:0": 5}
     assert loaded["processed_offsets"] == {"telecom.cdr.raw:0": 5}
     assert recorded["summary"]["run_id"] == "dev-run-1"
+
+
+def test_closed_window_buffer_holds_open_windows(tmp_path):
+    """ClosedWindowBuffer publishes only windows with window_end <= watermark (I-01)."""
+    from datetime import datetime, timezone
+    from streaming.buffer import ClosedWindowBuffer
+
+    buf = ClosedWindowBuffer(str(tmp_path / "buf.db"))
+    # Window 00:00 (epoch 1767225600) and Window 00:14 (epoch 1767226440)
+    w0 = int(datetime(2026, 1, 1, 0, 0, tzinfo=timezone.utc).timestamp())
+    w14 = int(datetime(2026, 1, 1, 0, 14, tzinfo=timezone.utc).timestamp())
+    buf.add_events([
+        ("E1", w0, "S1", "CELL0001", "R1", "2026-01-01T00:00:00+00:00", "2026-01-01T00:00:30+00:00", "2026-01-01T00:00:00+00:00", "COMPLETED", 1),
+        ("E2", w14, "S2", "CELL0001", "R1", "2026-01-01T00:14:00+00:00", "2026-01-01T00:14:30+00:00", "2026-01-01T00:14:00+00:00", "COMPLETED", 1),
+    ])
+
+    published = []
+
+    def _pub(rows, pub_id):
+        published.append((pub_id, [r[0] for r in rows]))
+
+    # Watermark at 00:14:59 -> w0 (ends 00:01:00) is closed, w14 (ends 00:15:00) is STILL OPEN
+    wm = datetime(2026, 1, 1, 0, 14, 59, tzinfo=timezone.utc)
+    last_id, count = buf.publish_closed(wm, _pub)
+    assert last_id == 1
+    assert count == 1
+    assert published == [(1, ["E1"])]
+    assert buf.pending_count() == 1
+    buf.close()
+
+
+def test_stream_summary_computes_snapshot_sha256_fallback(tmp_path):
+    """PipelineStatsListener auto-computes raw_sha256 & inventory_sha256 when env vars are unset (I-02)."""
+    raw_file = tmp_path / "cdr.jsonl.gz"
+    inv_file = tmp_path / "cell_inventory.csv"
+    raw_file.write_bytes(b"raw-cdr-bytes")
+    inv_file.write_bytes(b"cell_id,region_id\n")
+
+    class DummySink:
+        def write_pipeline_stats(self, stats):
+            pass
+
+        def write_pipeline_summary(self, summary):
+            pass
+
+    listener = PipelineStatsListener(
+        DummySink(),
+        run_id="dev-run-2",
+        dataset="dev",
+        raw_path=str(raw_file),
+        inventory_path=str(inv_file),
+    )
+    summary = listener.build_stream_summary(status="SUCCESS")
+    assert len(summary["raw_sha256"]) == 64
+    assert len(summary["inventory_sha256"]) == 64
+    assert summary["scope_start"] == "2026-01-01T00:00:00Z"
+    assert summary["scope_end"] == "2026-01-01T00:20:00Z"
 
 
 if __name__ == "__main__":
