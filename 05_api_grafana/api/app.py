@@ -90,9 +90,13 @@ def health(client=Depends(get_ch_client)) -> Dict[str, str]:
         raise HTTPException(status_code=503, detail=f"ClickHouse unavailable: {exc}") from exc
 
 
+def _default_dataset() -> str:
+    return os.getenv("DATASET_SCALE", "dev").strip() or "dev"
+
+
 @app.get("/api/v1/kpis")
 def get_kpis(
-    dataset: str = Query("dev", description="Dataset allowlist: dev, standard, fixture"),
+    dataset: Optional[str] = Query(None, description="Dataset allowlist: dev, standard, fixture"),
     region_id: Optional[str] = Query(None, description="Filter by region_id (e.g. R1)"),
     cell_id: Optional[str] = Query(None, description="Filter by cell_id (e.g. CELL0001)"),
     start: Optional[str] = Query(None, description="Inclusive UTC start (ISO-8601)"),
@@ -102,7 +106,8 @@ def get_kpis(
     client=Depends(get_ch_client),
 ) -> Dict[str, Any]:
     """Query cell-minute KPIs and per-region summary from v_kpi_final or v_kpi_stream."""
-    db = _resolve_db(dataset)
+    ds = dataset or _default_dataset()
+    db = _resolve_db(ds)
     target_view = "v_kpi_final" if view == "final" else "v_kpi_stream"
     start_dt = _parse_utc(start, "2026-01-01T00:00:00Z")
     end_dt = _parse_utc(end, "2026-01-02T00:00:00Z")
@@ -133,6 +138,7 @@ def get_kpis(
         "100.0 * sum(failed_cnt) / nullIf(sum(total_attempts), 0) AS fail_pct "
         f"FROM {db}.{target_view} "
         "WHERE window_start >= {from:DateTime('UTC')} AND window_start < {to:DateTime('UTC')} "
+        "AND ({cell:String} = '' OR cell_id = {cell:String}) "
         "AND ({region:String} = '' OR region_id = {region:String}) "
         "GROUP BY region_id ORDER BY region_id"
     )
@@ -140,7 +146,7 @@ def get_kpis(
     items = _rows_to_dicts(client.query(kpi_sql, parameters=params))
     region_summary = _rows_to_dicts(client.query(region_sql, parameters=params))
     return {
-        "dataset": dataset,
+        "dataset": ds,
         "view": target_view,
         "count": len(items),
         "items": items,
@@ -150,12 +156,13 @@ def get_kpis(
 
 @app.get("/api/v1/alerts")
 def get_alerts(
-    dataset: str = Query("dev", description="Dataset allowlist: dev, standard, fixture"),
+    dataset: Optional[str] = Query(None, description="Dataset allowlist: dev, standard, fixture"),
     only_firing: bool = Query(False, description="Return only currently firing cells"),
     client=Depends(get_ch_client),
 ) -> Dict[str, Any]:
     """Query active cell alerts (v_active_alerts) and historical alert incidents (v_alert_history)."""
-    db = _resolve_db(dataset)
+    ds = dataset or _default_dataset()
+    db = _resolve_db(ds)
 
     active_sql = (
         f"SELECT cell_id, region_id, network_value, data_state, last_observed_window "
@@ -172,9 +179,11 @@ def get_alerts(
 
     active = _rows_to_dicts(client.query(active_sql))
     history = _rows_to_dicts(client.query(history_sql))
+    firing_count = sum(1 for row in active if row.get("network_value") == 1)
     return {
-        "dataset": dataset,
-        "active_count": len(active),
+        "dataset": ds,
+        "active_count": firing_count,
+        "returned_cell_count": len(active),
         "active_alerts": active,
         "history_count": len(history),
         "alert_history": history,
@@ -183,13 +192,14 @@ def get_alerts(
 
 @app.get("/api/v1/pipeline-metrics")
 def get_pipeline_metrics(
-    dataset: str = Query("dev", description="Dataset allowlist: dev, standard, fixture"),
+    dataset: Optional[str] = Query(None, description="Dataset allowlist: dev, standard, fixture"),
     pipeline_type: Optional[str] = Query(None, description="Filter: streaming, batch, reconciliation"),
     limit: int = Query(50, ge=1, le=500),
     client=Depends(get_ch_client),
 ) -> Dict[str, Any]:
     """Query pipeline execution metrics and current stream progress state."""
-    db = _resolve_db(dataset)
+    ds = dataset or _default_dataset()
+    db = _resolve_db(ds)
     ptype = (pipeline_type or "").strip()
     if ptype and ptype not in ALLOWED_PIPELINE_TYPES:
         raise HTTPException(
@@ -209,7 +219,7 @@ def get_pipeline_metrics(
     runs = _rows_to_dicts(client.query(metrics_sql, parameters={"ptype": ptype, "limit": limit}))
     stream_state = _rows_to_dicts(client.query(state_sql))
     return {
-        "dataset": dataset,
+        "dataset": ds,
         "stream_state": stream_state,
         "count": len(runs),
         "runs": runs,

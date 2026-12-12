@@ -42,9 +42,16 @@ class FakeClickHouseClient:
             )
 
         if "v_active_alerts" in sql:
+            rows = [
+                ("CELL0001", "R1", 0.0, "KNOWN", datetime(2026, 1, 1, 0, 8, tzinfo=timezone.utc)),
+                ("CELL0002", "R2", 1.0, "KNOWN", datetime(2026, 1, 1, 0, 8, tzinfo=timezone.utc)),
+                ("CELL0003", "R3", None, "UNKNOWN", None),
+            ]
+            if "WHERE network_value = 1" in sql:
+                rows = [r for r in rows if r[2] == 1.0]
             return SimpleNamespace(
                 column_names=["cell_id", "region_id", "network_value", "data_state", "last_observed_window"],
-                result_rows=[("CELL0002", "R2", 1.0, "KNOWN", datetime(2026, 1, 1, 0, 8, tzinfo=timezone.utc))],
+                result_rows=rows,
             )
 
         if "v_alert_history" in sql:
@@ -107,6 +114,9 @@ def test_kpis_filtering_and_allowlist():
     assert body["count"] == 1
     assert body["items"][0]["cell_id"] == "CELL0001"
     assert body["region_summary"][0]["region_id"] == "R1"
+    region_queries = [q for q, _ in fake.queries if "GROUP BY region_id" in q]
+    assert len(region_queries) == 1
+    assert "cell_id = {cell:String}" in region_queries[0]
 
     bad = client.get("/api/v1/kpis?dataset=evil_db")
     assert bad.status_code == 400
@@ -115,12 +125,19 @@ def test_kpis_filtering_and_allowlist():
 
 def test_alerts_endpoint():
     client = _with_client(FakeClickHouseClient())
-    resp = client.get("/api/v1/alerts?dataset=dev&only_firing=true")
-    assert resp.status_code == 200
-    body = resp.json()
-    assert body["active_count"] == 1
-    assert body["history_count"] == 1
-    assert body["active_alerts"][0]["network_value"] == 1.0
+    resp_all = client.get("/api/v1/alerts?dataset=dev")
+    assert resp_all.status_code == 200
+    body_all = resp_all.json()
+    assert body_all["active_count"] == 1
+    assert body_all["returned_cell_count"] == 3
+
+    resp_firing = client.get("/api/v1/alerts?dataset=dev&only_firing=true")
+    assert resp_firing.status_code == 200
+    body_firing = resp_firing.json()
+    assert body_firing["active_count"] == 1
+    assert body_firing["returned_cell_count"] == 1
+    assert body_firing["history_count"] == 1
+    assert body_firing["active_alerts"][0]["network_value"] == 1.0
     app.dependency_overrides.clear()
 
 
