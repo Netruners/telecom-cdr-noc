@@ -2964,9 +2964,9 @@
     "preload": false,
     "tags": [],
     "timeSettings": {
-      "timezone": "UTC",
-      "from": "now-6h",
-      "to": "now",
+      "timezone": "utc",
+      "from": "2026-01-01T00:00:00.000Z",
+      "to": "2026-01-01T00:20:00.000Z",
       "autoRefresh": "",
       "autoRefreshIntervals": [
         "5s",
@@ -2983,7 +2983,7 @@
       "hideTimepicker": false,
       "fiscalYearStartMonth": 0
     },
-    "title": "NOC Live Monitoring — CDR v1.7",
+    "title": "NOC Live Monitoring [Dev 10k] — CDR v1.7",
     "variables": [],
     "preferences": {
       "layout": {
