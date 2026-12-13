@@ -4,6 +4,15 @@ All notable changes to this project are documented in this file in reverse chron
 
 ---
 
+## `docs/update-root-readme`
+- **Date:** `2026-12-13 22:03 +03:30`
+- **Author:** `amin-khademi`
+### Documentation
+- **Root `README.md`:** Rewrote root README with live CI/CD & Wiki badges, all 4 HTTPS production endpoints (`noc`, `api`, `prom`, `airflow`), Mermaid architecture diagram, full 6-service monorepo & team ownership table, official `Makefile` Quick Start, and verified benchmarks (`17/17` local links validated).
+- **GitHub Wiki:** Published 8 structured Wiki pages (`_Sidebar`, `Home`, `Architecture-and-Data-Contract`, `Streaming-and-Ingestion`, `Batch-HDFS-and-Reconciliation`, `ClickHouse-Grafana-and-API`, `Infrastructure-CI-CD-and-Security`, `Benchmarks-Acceptance-Tests-and-RCA`) to `telecom-cdr-noc.wiki.git`.
+
+---
+
 ## `feat/airflow-live-noc-audit-dag`
 - **Date:** `2026-12-13 20:22 +03:30`
 - **Author:** `amin-khademi`
