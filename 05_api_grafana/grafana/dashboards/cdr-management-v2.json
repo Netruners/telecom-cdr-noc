@@ -2087,7 +2087,7 @@
     "preload": false,
     "tags": [],
     "timeSettings": {
-      "timezone": "UTC",
+      "timezone": "utc",
       "from": "2026-01-01T00:00:00.000Z",
       "to": "2026-01-01T00:20:00.000Z",
       "autoRefresh": "",
@@ -2106,7 +2106,7 @@
       "hideTimepicker": false,
       "fiscalYearStartMonth": 0
     },
-    "title": "Telecom Network Management — CDR v1.7",
+    "title": "Telecom Network Management [Dev 10k] — CDR v1.7",
     "variables": [
       {
         "kind": "QueryVariable",
