@@ -4,6 +4,14 @@ All notable changes to this project are documented in this file in reverse chron
 
 ---
 
+## `feat/airflow-live-noc-audit-dag`
+- **Date:** `2026-12-13 20:22 +03:30`
+- **Author:** `amin-khademi`
+### Added
+- **Live `noc_net` Airflow Audit DAG (`06_orchestration/dags/cdr_noc_audit_and_health_dag.py`, `docker-compose.yml`, `tests/orchestration/test_airflow_dag.py`):** Added 4-stage live DAG (`check_clickhouse_health -> audit_reconciliation_parity -> verify_noc_api_and_alerts -> verify_observability_stack`) running natively over `noc_net` with read-only `grafana_reader` ClickHouse credentials.
+
+---
+
 ## `feat/grafana-standard-v2-dashboards`
 - **Date:** `2026-12-13 19:52 +03:30`
 - **Author:** `amin-khademi` & `mehrdad-saljoughi`

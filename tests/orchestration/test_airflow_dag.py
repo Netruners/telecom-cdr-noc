@@ -36,3 +36,20 @@ def test_dag_commands_cover_all_pipeline_stages():
     assert "scripts/infra/run_batch.sh" in cmds["run_batch_and_hdfs"]
     assert "scripts/storage/manage.py reconcile" in cmds["run_reconciliation"]
     assert "scripts/infra/health.sh" in cmds["verify_stack_health"]
+
+
+def test_live_noc_audit_dag_parses_and_checks_parity(monkeypatch):
+    audit_path = DAG_PATH.parent / "cdr_noc_audit_and_health_dag.py"
+    source = audit_path.read_text(encoding="utf-8")
+    assert ast.parse(source) is not None
+    assert "t_ch >> t_parity >> t_api >> t_obs" in source
+
+    spec = importlib.util.spec_from_file_location("cdr_noc_audit_and_health_dag", audit_path)
+    mod = importlib.util.module_from_spec(spec)
+    assert spec and spec.loader
+    spec.loader.exec_module(mod)
+
+    responses = iter(["280", "400", "0"])
+    monkeypatch.setattr(mod, "query_clickhouse", lambda sql, database="telecom_dev": next(responses))
+    res = mod.audit_reconciliation_parity()
+    assert res == {"dataset": "dev", "stream_windows": 280, "final_windows": 400, "final_diff": 0}
