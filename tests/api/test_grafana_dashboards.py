@@ -45,4 +45,16 @@ def test_all_provisioned_dashboards_are_valid_and_normalized():
                         f"Unexpected datasource UID in {path.name}: {ds['uid']}"
                     )
 
-    assert {"cdr-management-v2", "cdr-noc-live-v2", "cdr-infra-monitoring"} <= seen_uids
+    assert {
+        "cdr-management-v2",
+        "cdr-noc-live-v2",
+        "cdr-management-standard-v2",
+        "cdr-noc-live-standard-v2",
+        "cdr-infra-monitoring",
+    } <= seen_uids
+
+    # Ensure Standard 1M V2 dashboards never reference telecom_dev
+    for std_name in ("cdr-management-standard-v2.json", "cdr-noc-live-standard-v2.json"):
+        text = (DASHBOARDS_DIR / std_name).read_text(encoding="utf-8")
+        assert "telecom_standard" in text
+        assert "telecom_dev" not in text

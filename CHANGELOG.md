@@ -4,6 +4,15 @@ All notable changes to this project are documented in this file in reverse chron
 
 ---
 
+## `feat/grafana-standard-v2-dashboards`
+- **Date:** `2026-12-13 19:52 +03:30`
+- **Author:** `amin-khademi` & `mehrdad-saljoughi`
+### Added & Updated
+- **Standard 1M V2 Dashboards (`05_api_grafana/grafana/dashboards/`):** Added `cdr-noc-live-standard-v2.json` (`NOC Live Monitoring [Standard 1M] — CDR v1.7`) and `cdr-management-standard-v2.json` (`Telecom Network Management [Standard 1M] — CDR v1.7`) targeting `telecom_standard` (`2026-01-01 00:00`–`01:40 UTC`).
+- **Dev 10k Dashboard Labels:** Renamed `cdr-noc-live-v2.json` and `cdr-management-v2.json` titles to `[Dev 10k]` with default `2026-01-01 00:00`–`00:20 UTC` window and extended `tests/api/test_grafana_dashboards.py` to enforce dataset isolation.
+
+---
+
 ## `fix/68-streaming-grafana-fixes` — Issue `#68`
 - **Date:** `2026-12-13 16:57 +03:30`
 - **Author:** `mehrdad-saljoughi` & `amin-khademi`
