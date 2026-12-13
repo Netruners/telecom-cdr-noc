@@ -54,7 +54,7 @@ services:
       - noc_net
     ports:
       - "127.0.0.1:${GRAFANA_HOST_PORT:-3000}:3000"
-    mem_limit: ${GRAFANA_RAM:-512m}
+    mem_limit: ${GRAFANA_RAM:-1g}
     environment:
       GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Set GRAFANA_ADMIN_PASSWORD in .env}
@@ -62,7 +62,11 @@ services:
       GF_SERVER_ROOT_URL: ${GRAFANA_ROOT_URL:-https://noc.netruners.ir}
       GF_USERS_ALLOW_SIGN_UP: "false"
       GF_SERVER_ENABLE_GZIP: "true"
-      GF_INSTALL_PLUGINS: ${GRAFANA_INSTALL_PLUGINS:-grafana-clickhouse-datasource,volkovlabs-echarts-panel ${BUSINESS_CHARTS_PLUGIN_VERSION:-7.3.0}}
+      GF_DATABASE_WAL: "true"
+      GF_DATABASE_QUERY_RETRIES: "5"
+      GF_DATABASE_TRANSACTION_RETRIES: "10"
+      GF_PLUGINS_PREINSTALL_AUTO_UPDATE: "false"
+      GF_PLUGINS_PREINSTALL_SYNC: "grafana-clickhouse-datasource@${CLICKHOUSE_PLUGIN_VERSION:-4.25.0},volkovlabs-echarts-panel@${BUSINESS_CHARTS_PLUGIN_VERSION:-7.3.0}"
       GRAFANA_CH_PASSWORD: ${GRAFANA_CH_PASSWORD:?Set GRAFANA_CH_PASSWORD in .env}
       TZ: UTC
     volumes:
