@@ -50,3 +50,31 @@ def test_compute_snapshot_hashes(tmp_path):
     assert len(snap["inventory_sha256"]) == 64
     assert snap["scope_start"] == "2026-01-01T00:00:00Z"
     assert snap["scope_end"] == "2026-01-01T00:20:00Z"
+
+
+def test_finish_authorizes_paced_drain_and_checks_summary(tmp_path, monkeypatch):
+    import argparse
+    import json
+    import subprocess
+    mod = _load_stream_run()
+    monkeypatch.setattr(mod, 'REPO_ROOT', tmp_path)
+    target = {'telecom.cdr.raw.dev.r1:0': 10000}
+    freeze = dict(run_id='r1', dataset='dev', topic='telecom.cdr.raw.dev.r1',
+                  target_offsets=target, raw_sha256='raw', inventory_sha256='inv',
+                  scope_start='2026-01-01T00:00:00Z', scope_end='2026-01-01T00:20:00Z')
+    root = tmp_path/'evidence'/'dev'/'r1'; root.mkdir(parents=True)
+    (root/'frozen_offsets.json').write_text(json.dumps(freeze))
+    monkeypatch.setattr(mod, '_get_broker_offsets', lambda _: target)
+    monkeypatch.setattr(mod, '_read_checkpoint_committed_offsets', lambda *args: target)
+    calls = []
+    def run(cmd, **kwargs):
+        calls.append(cmd)
+        if 'exec' in cmd:
+            assert json.loads(cmd[-1]) == {'run_id':'r1','target_offsets':target}
+            return subprocess.CompletedProcess(cmd, 0, stdout='demo\n20\n')
+        if 'cp' in cmd:
+            Path(cmd[-1]).write_text(json.dumps(dict(freeze,status='SUCCESS',drained=True,processed_offsets=target)))
+        return subprocess.CompletedProcess(cmd, 0)
+    monkeypatch.setattr(mod, '_run', run)
+    mod.cmd_finish(argparse.Namespace(dataset='dev',run_id='r1',timeout=1))
+    assert calls[1][-3:] == ['-t','520','spark-streaming']

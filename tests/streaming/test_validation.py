@@ -231,7 +231,7 @@ def test_pipeline_stats_listener_and_stream_summary(tmp_path, monkeypatch):
         )
     )
     listener.onQueryProgress(event)
-    listener.record_main_batch(batch_id=2, valid_count=1)
+    listener.record_main_batch(batch_id=2, valid_count=1, published_id=2)
     listener.record_quarantine_batch(rejected_count=3)
 
     summary_path = tmp_path / "stream_summary.json"
@@ -268,7 +268,7 @@ def test_closed_window_buffer_holds_open_windows(tmp_path):
     buf.add_events([
         ("E1", w0, "S1", "CELL0001", "R1", "2026-01-01T00:00:00+00:00", "2026-01-01T00:00:30+00:00", "2026-01-01T00:00:00+00:00", "COMPLETED", 1),
         ("E2", w14, "S2", "CELL0001", "R1", "2026-01-01T00:14:00+00:00", "2026-01-01T00:14:30+00:00", "2026-01-01T00:14:00+00:00", "COMPLETED", 1),
-    ])
+    ], spark_batch_id=0)
 
     published = []
 
@@ -277,7 +277,7 @@ def test_closed_window_buffer_holds_open_windows(tmp_path):
 
     # Watermark at 00:14:59 -> w0 (ends 00:01:00) is closed, w14 (ends 00:15:00) is STILL OPEN
     wm = datetime(2026, 1, 1, 0, 14, 59, tzinfo=timezone.utc)
-    last_id, count = buf.publish_closed(wm, _pub)
+    last_id, count = buf.publish_closed(wm, _pub, committed_batch_id=0)
     assert last_id == 1
     assert count == 1
     assert published == [(1, ["E1"])]
