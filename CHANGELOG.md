@@ -4,6 +4,15 @@ All notable changes to this project are documented in this file in reverse chron
 
 ---
 
+## `fix/68-streaming-grafana-fixes` — Issue `#68`
+- **Date:** `2026-12-13 16:57 +03:30`
+- **Author:** `mehrdad-saljoughi` & `amin-khademi`
+### Fixed
+- **Streaming Live Committed-Window Publication (`02_streaming/streaming/{buffer,committed,job}.py`, `scripts/infra/stream_run.py`, `tests/streaming/`):** Decoupled staging and publication, added conservative committed-checkpoint watermark reader (`committed.py`), ensured only committed batches publish live before `finish-streaming`, preserved `demo` pacing across publications and finish, decoupled `publication_id` from Spark `batch_id`, and added `tests/streaming/test_live_publication.py`.
+- **Grafana SQLite Lock Contention & Plugin Pinning (`docker-compose.yml`, `.env.example`):** Increased default `GRAFANA_RAM` to `1g`, enabled `GF_DATABASE_WAL=true`, `GF_DATABASE_QUERY_RETRIES=5`, `GF_DATABASE_TRANSACTION_RETRIES=10`, disabled `GF_PLUGINS_PREINSTALL_AUTO_UPDATE`, and switched to pinned `GF_PLUGINS_PREINSTALL_SYNC` (`grafana-clickhouse-datasource@4.25.0`, `volkovlabs-echarts-panel@7.3.0`).
+
+---
+
 ## `feat/52-grafana-dashboards-deploy` — Issue `#52`
 - **Date:** `2026-12-13 01:01 +03:30`
 - **Author:** `amin-khademi` & `mehrdad-saljoughi`

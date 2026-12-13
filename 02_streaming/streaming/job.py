@@ -24,6 +24,7 @@ from pyspark.sql.streaming import StreamingQueryListener
 
 from streaming.audit import StreamAuditStore
 from streaming.buffer import ClosedWindowBuffer
+from streaming.committed import read_committed, publish_tick
 from streaming.schema import CDR_RAW_SCHEMA, CELL_INVENTORY_SCHEMA, VALID_OUTCOMES
 from streaming.sink import get_sink
 
@@ -282,7 +283,7 @@ class PipelineStatsListener(StreamingQueryListener):
             return self.max_watermark
 
     def record_main_batch(self, valid_count: int, published_id: int = 0, batch_id: int = 0) -> None:
-        effective_id = published_id or batch_id
+        effective_id = published_id
         with self._lock:
             self.total_valid_rows += int(valid_count)
             if effective_id > 0:
@@ -474,15 +475,9 @@ def foreach_batch_function(
     pace_seconds: float = 0.0,
 ) -> None:
     """
-    Add window_start, buffer events in SQLite, and publish ONLY closed 1-minute windows
-    (window_start + 60s <= watermark) to ClickHouse via chunked inserts.
+    Stage the entire batch; buffered publication is owned by the driver loop.
     """
-    global shutdown_requested
-
-    if shutdown_requested:
-        logger.info("Shutdown requested, skipping batch %d", batch_id)
-        return
-
+    # Do not return success for a batch that was never staged.
     batch_start = time.time()
     events_df = add_window_start(batch_df)
 
@@ -514,29 +509,14 @@ def foreach_batch_function(
             int(r.schema_version),
         ))
 
-    if staged_rows:
-        rows_for_db = [
-            (
-                row[0],
-                int(datetime.fromisoformat(row[6]).timestamp()),
-                row[1], row[2], row[3], row[4], row[5], row[6], row[7], row[8],
-            )
-            for row in staged_rows
-        ]
-        window_buffer.add_events(rows_for_db)
-
-    last_pub_id, pub_rows = window_buffer.publish_closed(
-        stats_listener.current_watermark(),
-        sink.write_event_rows,
-        pace_seconds=pace_seconds,
-    )
-    stats_listener.record_main_batch(len(staged_rows), published_id=last_pub_id)
-    batch_ms = int((time.time() - batch_start) * 1000)
-    logger.info(
-        "Batch %d staged=%d published=%d (pub_id=%d, pending=%d) in %d ms",
-        batch_id, len(staged_rows), pub_rows, last_pub_id,
-        window_buffer.pending_count(), batch_ms,
-    )
+    rows_for_db = [
+        (row[0], int(datetime.fromisoformat(row[6]).timestamp()), *row[1:])
+        for row in staged_rows
+    ]
+    window_buffer.add_events(rows_for_db, spark_batch_id=batch_id)
+    stats_listener.record_main_batch(len(staged_rows))
+    logger.info("Batch %d staged=%d (pending=%d)", batch_id, len(staged_rows),
+                window_buffer.pending_count())
 
 
 def resolve_input_file(dataset: str, filename: str) -> str:
@@ -597,6 +577,8 @@ def main():
     cell_inventory_path = resolve_inventory_path(dataset)
     raw_input_path = resolve_input_file(dataset, "cdr.jsonl.gz")
 
+    Path(summary_path).unlink(missing_ok=True)
+    (Path(checkpoint_location) / "finish_publication.json").unlink(missing_ok=True)
     logger.info("Starting CDR Streaming Job (Data Contract v1.7)")
     logger.info(
         "Config: run_id=%s, dataset=%s, db=%s, topic=%s, failOnDataLoss=%s, mode=%s, pace=%.1fs",
@@ -671,41 +653,70 @@ def main():
     )
 
     logger.info("Streaming queries started (cdr_main, cdr_quarantine, cdr_audit=%s)", bool(audit_query))
-    final_status = "SUCCESS"
+    final_status = "FAILED"
+    main_checkpoint = Path(checkpoint_location) / "main"
+    finish_request = Path(checkpoint_location) / "finish_publication.json"
 
+    clean_loop_exit = False
     try:
         while not shutdown_requested:
-            for q in spark.streams.active:
-                if q.exception():
-                    logger.error("Query %s failed: %s", q.name, q.exception())
-                    final_status = "FAILED"
-                    raise q.exception()
-            time.sleep(5)
-    except KeyboardInterrupt:
-        logger.info("Keyboard interrupt received")
-    except Exception:
-        final_status = "FAILED"
-        raise
+            for q in (query, quarantine_query, audit_query):
+                if q is not None:
+                    if q.exception():
+                        raise q.exception()
+                    if not q.isActive:
+                        raise RuntimeError(f"Query {q.name} stopped unexpectedly")
+            if window_buffer is not None:
+                state = read_committed(main_checkpoint)
+                pub_id, rows = publish_tick(window_buffer, state, sink.write_event_rows, pace_seconds)
+                stats_listener.record_published_id(pub_id)
+                if rows:
+                    logger.info("Live publication id=%d rows=%d pending=%d", pub_id, rows, window_buffer.pending_count())
+                    continue  # performance mode can drain without a sleep between windows
+            time.sleep(0.5)
+        clean_loop_exit = True
     finally:
         logger.info("Stopping queries...")
-        query.stop()
-        quarantine_query.stop()
-        if audit_query is not None:
-            audit_query.stop()
-        if window_buffer is not None:
-            last_pub_id, _ = window_buffer.publish_closed(
-                stats_listener.current_watermark(),
-                sink.write_event_rows,
-                pace_seconds=0.0,
-            )
-            stats_listener.record_published_id(last_pub_id)
-            window_buffer.close()
-        stats_listener.write_stream_summary(summary_path, status=final_status)
-        if audit_store is not None:
-            audit_store.close()
-        sink.close()
-        spark.stop()
-        logger.info("Shutdown complete")
+        try:
+            query.stop()
+            quarantine_query.stop()
+            if audit_query is not None:
+                audit_query.stop()
+            # Only the managed finish command may authorize the final next watermark.
+            # A manual stop is not proof that the producer's input is frozen/drained.
+            if clean_loop_exit and shutdown_requested and finish_request.is_file():
+                request = json.loads(finish_request.read_text())
+                state = read_committed(main_checkpoint)
+                audit_state = read_committed(Path(checkpoint_location) / "audit")
+                target = request["target_offsets"]
+                if (request["run_id"] != run_id or not target or state is None or audit_state is None
+                        or state.offsets != target or audit_state.offsets != target):
+                    raise RuntimeError("Final committed offsets do not equal frozen target")
+                if window_buffer is not None:
+                    while window_buffer.eligible_count(state.next_watermark):
+                        pub_id, rows = publish_tick(window_buffer, state, sink.write_event_rows, pace_seconds, final=True)
+                        stats_listener.record_published_id(pub_id)
+                        if rows:
+                            logger.info("Final publication id=%d rows=%d pending=%d", pub_id, rows, window_buffer.pending_count())
+                        else:
+                            time.sleep(0.5)
+                    stats_listener.record_published_id(window_buffer.last_published_id())
+                with stats_listener._lock:
+                    stats_listener.max_watermark = state.next_watermark
+                    stats_listener.processed_offsets = dict(state.offsets)
+                    stats_listener.target_offsets = dict(target)
+                    stats_listener.last_lag = 0
+                final_status = "SUCCESS"
+                finish_request.unlink()
+            stats_listener.write_stream_summary(summary_path, status=final_status)
+        finally:
+            if window_buffer is not None:
+                window_buffer.close()
+            if audit_store is not None:
+                audit_store.close()
+            sink.close()
+            spark.stop()
+        logger.info("Shutdown complete (status=%s)", final_status)
 
 
 if __name__ == "__main__":

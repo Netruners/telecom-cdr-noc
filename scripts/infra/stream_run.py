@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import os
 import re
 import subprocess
@@ -261,11 +262,33 @@ def cmd_finish(args: argparse.Namespace) -> None:
             f"audit={_read_checkpoint_committed_offsets(dataset, run_id, 'audit')})"
         )
 
-    # 3. Graceful SIGTERM shutdown so closed windows flush and stream_summary.json is written (I-04)
-    _run(["docker", "compose", "--profile", "streaming", "stop", "-t", "60", "spark-streaming"])
+    # 3. Authorize final publication only after the input has been frozen and committed.
+    # The driver still applies demo pacing. Give it sufficient time for every minute
+    # in the declared scope (plus a shutdown margin), not the old fixed 60 seconds.
+    request = json.dumps({"run_id": run_id, "target_offsets": target_offsets})
+    py = """import json, os, pathlib, sys
+request = json.loads(sys.argv[1])
+assert os.environ['CDR_RUN_ID'] == request['run_id'], 'Wrong running container'
+root = pathlib.Path(os.environ['CHECKPOINT_LOCATION'])
+path = root / 'finish_publication.json'
+tmp = path.with_suffix('.tmp')
+tmp.write_text(sys.argv[1]); tmp.replace(path)
+print(os.environ.get('PUBLICATION_MODE', 'performance'))
+print(os.environ.get('WINDOW_PUBLISH_INTERVAL_SECONDS', '0'))
+"""
+    res = _run(["docker", "compose", "--profile", "streaming", "exec", "-T", "spark-streaming",
+                "python3", "-c", py, request], capture=True)
+    mode, interval = res.stdout.strip().splitlines()[-2:]
+    from datetime import datetime
+    minutes = (datetime.fromisoformat(freeze["scope_end"].replace("Z", "+00:00")) -
+               datetime.fromisoformat(freeze["scope_start"].replace("Z", "+00:00"))).total_seconds() / 60
+    grace = 120 + math.ceil(max(0, minutes) * (float(interval) if mode == "demo" else 0))
+    print(f"Final publication authorized; graceful stop timeout={grace}s")
+    _run(["docker", "compose", "--profile", "streaming", "stop", "-t", str(grace), "spark-streaming"])
 
     # 4. Copy stream_summary.json out of the container volume into evidence/<dataset>/<run_id>/
     summary_dst = ev_dir / "stream_summary.json"
+    summary_dst.unlink(missing_ok=True)
     _run(["docker", "cp", "cdr-spark-streaming:/data/output/stream_summary.json", str(summary_dst)])
 
     summary = json.loads(summary_dst.read_text(encoding="utf-8"))
@@ -273,8 +296,11 @@ def cmd_finish(args: argparse.Namespace) -> None:
         raise RuntimeError(f"Summary run_id mismatch: expected {run_id}, got {summary.get('run_id')}")
     if summary.get("status") != "SUCCESS":
         raise RuntimeError(f"Streaming run did not finish with SUCCESS: {summary.get('status')}")
-    if summary.get("raw_sha256") != freeze.get("raw_sha256"):
-        raise RuntimeError("Summary raw_sha256 does not match frozen snapshot.")
+    for key in ("raw_sha256", "inventory_sha256", "scope_start", "scope_end"):
+        if summary.get(key) != freeze.get(key):
+            raise RuntimeError(f"Summary {key} does not match frozen snapshot.")
+    if summary.get("processed_offsets") != target_offsets or summary.get("target_offsets") != target_offsets or summary.get("drained") is not True:
+        raise RuntimeError("Summary does not prove final offset drain.")
 
     print(f"Streaming run {run_id} finished cleanly. Summary saved to {summary_dst}")
 
